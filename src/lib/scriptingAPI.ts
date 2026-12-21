@@ -13,6 +13,9 @@
  */
 
 import { type SketchPlanePose, type Sketch, type Parameter } from '../store/modelStore'
+import { cylinderFacePose } from './planePose'
+import { textToSketchLines } from './sketchFont'
+import { regularPolygonLines } from './polygonSketch'
 import type { ModelState } from '../store/modelStore'
 
 export interface ScriptingContext {
@@ -37,6 +40,11 @@ export function createScriptingAPI(store: LiveModelStore) {
    */
   async function startSketch(planeOrId: 'XY' | 'XZ' | 'YZ' | SketchPlanePose, offset?: number): Promise<void> {
     store.getState().startNewSketch(planeOrId, offset)
+  }
+
+  /** Start a sketch on a vertical face. Angle 0 faces +X; sketch Y follows world Z. */
+  async function startFaceSketch(angleDeg: number, radius: number): Promise<void> {
+    store.getState().startNewSketch(cylinderFacePose((angleDeg * Math.PI) / 180, radius))
   }
 
   /**
@@ -94,6 +102,47 @@ export function createScriptingAPI(store: LiveModelStore) {
       ...(construction ? { construction: true } : {}),
     })
     return id
+  }
+
+  /**
+   * Add an arc. Angles are in degrees, counterclockwise from +X.
+   */
+  async function addArc(cx: number, cy: number, radius: number, startDeg: number, endDeg: number, construction?: boolean): Promise<string> {
+    const state = store.getState()
+    if (!state.activePlane) throw new Error('No active sketch')
+    const id = crypto.randomUUID()
+    state.addSketchElement({
+      type: 'arc',
+      id,
+      center: { x: cx, y: cy },
+      radius,
+      startAngle: (startDeg * Math.PI) / 180,
+      endAngle: (endDeg * Math.PI) / 180,
+      ...(construction ? { construction: true } : {}),
+    })
+    return id
+  }
+
+  /**
+   * Add text outlines as closed line loops. Height is in scene units.
+   */
+  async function addText(text: string, x: number, y: number, height: number, angleDeg = 0): Promise<string[]> {
+    const state = store.getState()
+    if (!state.activePlane) throw new Error('No active sketch')
+    const lines = textToSketchLines(text, { x, y }, height, 0.12, angleDeg)
+    state.addSketchElements(lines)
+    return lines.map((line) => line.id)
+  }
+
+  /**
+   * Add a regular polygon. Radius is the vertex radius, in scene units.
+   */
+  async function addPolygon(cx: number, cy: number, radius: number, sides = 12, rotationDeg = 15): Promise<string[]> {
+    const state = store.getState()
+    if (!state.activePlane) throw new Error('No active sketch')
+    const lines = regularPolygonLines({ x: cx, y: cy }, radius, sides, (rotationDeg * Math.PI) / 180)
+    state.addSketchElements(lines)
+    return lines.map((line) => line.id)
   }
 
   /**
@@ -253,7 +302,8 @@ export function createScriptingAPI(store: LiveModelStore) {
     sketchIdOrName: string = 'last',
     axisType: 'x' | 'y' | 'z' | 'element' = 'z',
     angle: number = 360,
-    axisElementId?: string
+    axisElementId?: string,
+    operation: 'add' | 'cut' = 'add',
   ): Promise<string> {
     let sketchId: string
     if (sketchIdOrName === 'last') {
@@ -265,7 +315,43 @@ export function createScriptingAPI(store: LiveModelStore) {
     const state = store.getState()
     const sketch = state.sketches.find((s: Sketch) => s.id === sketchId)
     if (!sketch) throw new Error(`Sketch not found: ${sketchIdOrName}`)
-    return state.addRevolve(sketchId, axisType, angle, axisElementId)
+    return state.addRevolve(sketchId, axisType, angle, axisElementId, undefined, operation)
+  }
+
+  /**
+   * Repeat a feature around an axis. Count includes the original instance.
+   */
+  /**
+   * Wrap an XY sketch onto a Z cylinder. Radius and depth are scene units.
+   * Sketch X is arc length, sketch Y is height.
+   */
+  async function addWrap(
+    sketchIdOrName: string = 'last',
+    radius: number,
+    depth: number,
+    operation: 'add' | 'cut' = 'cut',
+  ): Promise<string> {
+    let sketchId: string
+    if (sketchIdOrName === 'last') {
+      if (!context.lastSketchId) throw new Error('No last sketch')
+      sketchId = context.lastSketchId
+    } else {
+      sketchId = context.sketches.get(sketchIdOrName) || sketchIdOrName
+    }
+    const state = store.getState()
+    const sketch = state.sketches.find((s: Sketch) => s.id === sketchId)
+    if (!sketch) throw new Error(`Sketch not found: ${sketchIdOrName}`)
+    return state.addWrap(sketchId, radius, depth, operation)
+  }
+
+  async function addCircularPattern(
+    sourceId: string,
+    count: number,
+    angle = 360,
+    axis: 'x' | 'y' | 'z' = 'z',
+    sourceKind: 'extrude' | 'revolve' | 'loft' | 'sweep' = 'extrude',
+  ): Promise<string> {
+    return store.getState().addPattern(sourceId, sourceKind, count, angle, axis)
   }
 
   /**
@@ -350,11 +436,17 @@ export function createScriptingAPI(store: LiveModelStore) {
 
   return {
     startSketch,
+    startFaceSketch,
     exitSketch,
     editSketch,
     addLine,
     addRect,
     addCircle,
+    addArc,
+    addText,
+    addPolygon,
+    addWrap,
+    addCircularPattern,
     addConstraint,
     addParameter,
     updateParameter,

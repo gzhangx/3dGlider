@@ -43,7 +43,9 @@ import {
   radiusDragFixedPoints,
 } from '../../lib/sketchInteraction'
 import { planeOriginFromPose, planeNormalFromPose } from '../../lib/planePose'
-import { PLANE_SIZE } from '../../lib/units'
+import { PLANE_SIZE, SCENE_TO_MM } from '../../lib/units'
+import { textToSketchLines } from '../../lib/sketchFont'
+import { regularPolygonLines } from '../../lib/polygonSketch'
 import { distToSeg, distToCircle, distToArc, computeCut, computeCircleCut, computeArcCut, CutResult, CircleCutResult, ArcCutResult } from '../../lib/cutTool'
 import { useWorldPerPixel } from './useWorldPerPixel'
 import { solveConstraintsDetailed } from '../../lib/constraintSolve'
@@ -449,7 +451,9 @@ export function SketchPlane() {
     activePlane, activeTool, constructionMode, snapToGrid, snapToOtherPlanes, snapToObjects,
     sketchElements, sketchConstraints, sketches, editingSketchId,
     selectedElementIds, selectedPointRefs, selectElement, selectElements, selectPoint, togglePointSelection,
-    addSketchElement, updateSketchElement, commitSolvedSketch, deleteSketchElement, cutSketchElement, exitSketch,
+    addSketchElement, addSketchElements, sketchText, sketchTextHeightMm, sketchTextAngleDeg, sketchPolygonSides,
+    sketchPolygonRadiusMm, sketchCircleRadiusMm,
+    updateSketchElement, commitSolvedSketch, deleteSketchElement, cutSketchElement, exitSketch,
     addSketchConstraint, addSketchConstraintsBatch, setIsDraggingPoint, highlightElementIds, setHighlightElementIds,
   } = useModelStore(useShallow((state) => ({
     activePlane: state.activePlane, activeTool: state.activeTool,
@@ -460,6 +464,9 @@ export function SketchPlane() {
     selectedElementIds: state.selectedElementIds, selectedPointRefs: state.selectedPointRefs,
     selectElement: state.selectElement, selectPoint: state.selectPoint, togglePointSelection: state.togglePointSelection,
     selectElements: state.selectElements, addSketchElement: state.addSketchElement,
+    addSketchElements: state.addSketchElements, sketchText: state.sketchText, sketchTextHeightMm: state.sketchTextHeightMm,
+    sketchTextAngleDeg: state.sketchTextAngleDeg, sketchPolygonSides: state.sketchPolygonSides,
+    sketchPolygonRadiusMm: state.sketchPolygonRadiusMm, sketchCircleRadiusMm: state.sketchCircleRadiusMm,
     updateSketchElement: state.updateSketchElement,
     commitSolvedSketch: state.commitSolvedSketch,
     deleteSketchElement: state.deleteSketchElement,
@@ -471,6 +478,7 @@ export function SketchPlane() {
   })))
 
   const [startPt, setStartPt] = useState<SketchPoint | null>(null)
+  const [arcStartPt, setArcStartPt] = useState<SketchPoint | null>(null)
   const [cursorPt, setCursorPt] = useState<SketchPoint | null>(null)
   const [snapTarget, setSnapTarget] = useState<{ pt: SketchPoint; ref: PointRef | null; constraintHint?: string; tangentCircleId?: string; circleId?: string } | null>(null)
   const [cutPreview, setCutPreview] = useState<CutResult | CircleCutResult | ArcCutResult | null>(null)
@@ -494,7 +502,7 @@ export function SketchPlane() {
   const handleConsumedClick = useRef(false)
 
   useEffect(() => {
-    setStartPt(null); setCursorPt(null); setCutPreview(null); setCutTarget(null); setSnapTarget(null); setStartSnapRef(null); setStartCircleId(null); setCoincidenceSource(null)
+    setStartPt(null); setArcStartPt(null); setCursorPt(null); setCutPreview(null); setCutTarget(null); setSnapTarget(null); setStartSnapRef(null); setStartCircleId(null); setCoincidenceSource(null)
   }, [activeTool])
 
   const handleKey = useCallback(
@@ -502,8 +510,9 @@ export function SketchPlane() {
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
       if (e.key === 'Escape') {
-        if (startPt) {
+        if (startPt || arcStartPt) {
           setStartPt(null)
+          setArcStartPt(null)
           setStartSnapRef(null)
           setStartCircleId(null)
         }
@@ -516,7 +525,7 @@ export function SketchPlane() {
         for (const id of selectedElementIds) deleteSketchElement(id)
       }
     },
-    [startPt, selectedElementIds, exitSketch, selectElement, deleteSketchElement],
+    [startPt, arcStartPt, selectedElementIds, exitSketch, selectElement, deleteSketchElement],
   )
   useEffect(() => {
     window.addEventListener('keydown', handleKey)
@@ -920,10 +929,39 @@ export function SketchPlane() {
 
     const pt = snapTarget ? snapTarget.pt : doSnap(getRaw(e))
 
+    if (activeTool === 'text') {
+      const height = Math.max(sketchTextHeightMm, 0.5) / SCENE_TO_MM
+      const lines = textToSketchLines(sketchText, pt, height, 0.12, sketchTextAngleDeg)
+      if (lines.length > 0) addSketchElements(lines)
+      return
+    }
+
+    const cFlagEarly = constructionMode ? { construction: true as const } : {}
+    if (startPt === null && activeTool === 'circle' && sketchCircleRadiusMm > 0) {
+      addSketchElement({
+        type: 'circle',
+        id: crypto.randomUUID(),
+        center: pt,
+        radius: sketchCircleRadiusMm / SCENE_TO_MM,
+        ...cFlagEarly,
+      } satisfies SketchCircle)
+      return
+    }
+    if (startPt === null && activeTool === 'polygon' && sketchPolygonRadiusMm > 0) {
+      const lines = regularPolygonLines(pt, sketchPolygonRadiusMm / SCENE_TO_MM, sketchPolygonSides)
+      addSketchElements(constructionMode ? lines.map((line) => ({ ...line, construction: true as const })) : lines)
+      return
+    }
+
     if (startPt === null) {
       setStartPt(pt)
       setStartSnapRef(snapTarget ? snapTarget.ref : null)
       setStartCircleId(snapTarget?.circleId ?? null)
+      return
+    }
+
+    if (activeTool === 'arc' && arcStartPt === null) {
+      setArcStartPt(pt)
       return
     }
 
@@ -991,9 +1029,24 @@ export function SketchPlane() {
     } else if (activeTool === 'circle') {
       const r = Math.hypot(pt.x - startPt.x, pt.y - startPt.y)
       if (r > 0) addSketchElement({ type: 'circle', id, center: startPt, radius: r, ...cFlag } satisfies SketchCircle)
+    } else if (activeTool === 'polygon') {
+      const r = Math.hypot(pt.x - startPt.x, pt.y - startPt.y)
+      if (r > 0) {
+        const rotation = Math.atan2(pt.y - startPt.y, pt.x - startPt.x)
+        const lines = regularPolygonLines(startPt, r, sketchPolygonSides, rotation)
+        addSketchElements(constructionMode ? lines.map((line) => ({ ...line, construction: true as const })) : lines)
+      }
+    } else if (activeTool === 'arc' && arcStartPt) {
+      const radius = Math.hypot(arcStartPt.x - startPt.x, arcStartPt.y - startPt.y)
+      if (radius > 0) {
+        const startAngle = Math.atan2(arcStartPt.y - startPt.y, arcStartPt.x - startPt.x)
+        const endAngle = Math.atan2(pt.y - startPt.y, pt.x - startPt.x)
+        addSketchElement({ type: 'arc', id, center: startPt, radius, startAngle, endAngle, ...cFlag } satisfies SketchArc)
+      }
     }
 
     setStartPt(null)
+    setArcStartPt(null)
     setStartSnapRef(null)
     setStartCircleId(null)
     setSnapTarget(null)
@@ -1098,6 +1151,8 @@ export function SketchPlane() {
   }
 
   const preview = startPt !== null && cursorPt !== null
+  const sizedCirclePreview = activeTool === 'circle' && sketchCircleRadiusMm > 0 && cursorPt !== null && startPt === null
+  const sizedPolygonPreview = activeTool === 'polygon' && sketchPolygonRadiusMm > 0 && cursorPt !== null && startPt === null
 
   return (
     <>
@@ -1360,6 +1415,40 @@ export function SketchPlane() {
         return r > 0
           ? <Line points={circlePts(startPt, r, plane, curveSegmentCount(r, worldPerPixel))} color="#ffdd4488" lineWidth={1.5} raycast={noopRaycast} />
           : null
+      })()}
+      {sizedCirclePreview && cursorPt && (
+        <Line
+          points={circlePts(cursorPt, sketchCircleRadiusMm / SCENE_TO_MM, plane, curveSegmentCount(sketchCircleRadiusMm / SCENE_TO_MM, worldPerPixel))}
+          color="#ffdd4488"
+          lineWidth={1.5}
+          raycast={noopRaycast}
+        />
+      )}
+      {preview && activeTool === 'polygon' && (() => {
+        const r = Math.hypot(cursorPt.x - startPt.x, cursorPt.y - startPt.y)
+        if (r <= 0) return null
+        const rotation = Math.atan2(cursorPt.y - startPt.y, cursorPt.x - startPt.x)
+        const lines = regularPolygonLines(startPt, r, sketchPolygonSides, rotation)
+        const pts = [...lines.map((line) => worldPt(line.start, plane)), worldPt(lines[0].start, plane)]
+        return <Line points={pts} color="#ffdd4488" lineWidth={1.5} raycast={noopRaycast} />
+      })()}
+      {sizedPolygonPreview && cursorPt && (() => {
+        const lines = regularPolygonLines(cursorPt, sketchPolygonRadiusMm / SCENE_TO_MM, sketchPolygonSides)
+        const pts = [...lines.map((line) => worldPt(line.start, plane)), worldPt(lines[0].start, plane)]
+        return <Line points={pts} color="#ffdd4488" lineWidth={1.5} raycast={noopRaycast} />
+      })()}
+      {preview && activeTool === 'arc' && !arcStartPt && (() => {
+        const r = Math.hypot(cursorPt.x - startPt.x, cursorPt.y - startPt.y)
+        return r > 0
+          ? <Line points={circlePts(startPt, r, plane, curveSegmentCount(r, worldPerPixel))} color="#ffdd4488" lineWidth={1.5} raycast={noopRaycast} />
+          : null
+      })()}
+      {preview && activeTool === 'arc' && arcStartPt && (() => {
+        const r = Math.hypot(arcStartPt.x - startPt.x, arcStartPt.y - startPt.y)
+        if (r <= 0) return null
+        const startAngle = Math.atan2(arcStartPt.y - startPt.y, arcStartPt.x - startPt.x)
+        const endAngle = Math.atan2(cursorPt.y - startPt.y, cursorPt.x - startPt.x)
+        return <Line points={arcPts(startPt, r, startAngle, endAngle, plane, curveSegmentCount(r, worldPerPixel))} color="#ffdd4488" lineWidth={1.5} raycast={noopRaycast} />
       })()}
     </>
   )

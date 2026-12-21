@@ -95,6 +95,21 @@ Add a circle at (x, y) with given radius.
 await api.addCircle(0, 0, 2.5);
 ```
 
+#### `addArc(cx, cy, radius, startDeg, endDeg, construction?)`
+Add an arc. Angles are degrees, counterclockwise from +X.
+
+#### `addText(text, x, y, height, angleDeg?)`
+Place engraving-ready text outlines. `height` is in scene units (1 unit = 10 mm). `(x, y)` is the center of the text block. Rotation turns around that center, so `90` keeps vertical text on a narrow ornament face.
+
+#### `addPolygon(cx, cy, radius, sides?, rotationDeg?)`
+Add a regular polygon as closed lines. `radius` is the vertex radius. Use 12 sides for the maze base and ornament sleeve.
+
+#### `addWrap(sketchId, radius, depth, operation?)`
+Wrap an XY sketch onto a Z-axis cylinder. Sketch X is arc length, sketch Y is height. Use this to cut maze channels into a cylindrical shell.
+
+#### `addCircularPattern(sourceId, count, angle?, axis?, sourceKind?)`
+Repeat an extrude/revolve/loft/sweep around X, Y, or Z. `count` includes the original.
+
 ### Constraints
 
 #### `addConstraint(constraint)`

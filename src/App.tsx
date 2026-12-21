@@ -9,7 +9,7 @@ import { useModelStore, SketchTool } from './store/modelStore'
 import styles from './App.module.css'
 
 const KEY_TOOL: Record<string, SketchTool> = {
-  s: 'select', l: 'line', r: 'rect', c: 'circle', x: 'cut', o: 'coincidence',
+  s: 'select', l: 'line', r: 'rect', c: 'circle', a: 'arc', p: 'polygon', t: 'text', x: 'cut', o: 'coincidence',
 }
 
 export default function App() {

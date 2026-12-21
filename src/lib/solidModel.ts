@@ -1,8 +1,15 @@
 import { Mesh, BufferGeometry, ExtrudeGeometry, Matrix4, Euler, Vector3, Quaternion, Shape } from 'three'
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { CSG } from 'three-csg-ts'
-import { ExtrudeFeature, ShellFeature, Sketch, SketchElement } from '../store/modelStore'
+import {
+  ExtrudeFeature, LoftFeature, PatternFeature, RevolveFeature, ShellFeature, Sketch, SketchElement, SweepFeature, WrapFeature,
+} from '../store/modelStore'
 import { sketchElementsToShape } from './sketchToShape'
 import { planeOriginFromPose } from './planePose'
+import { buildRevolveGeometry } from './revolveModel'
+import { buildLoftGeometry } from './loftModel'
+import { buildSweepGeometry } from './sweepModel'
+import { buildWrapGeometry } from './wrapModel'
 
 function planeOffsetPosition(rotation: [number, number, number], offset: number): [number, number, number] {
   const n = planeOriginFromPose({ rotation, offset })
@@ -96,7 +103,11 @@ function featureGeometry(ext: ExtrudeFeature, sketch: Sketch, options: FeatureGe
     if (dir.length() > 1e-6) {
       dir.normalize()
       const planeNormal = new Vector3(0, 0, 1).applyEuler(new Euler(rx, ry, rz, 'XYZ')).normalize()
-      if (1 - Math.abs(planeNormal.dot(dir)) > 1e-6) {
+      const alignment = planeNormal.dot(dir)
+      if (alignment < -1 + 1e-6 && !ext.symmetric) {
+        // Opposite the plane normal: keep the axis, but grow the other way.
+        baked.translate(-planeNormal.x * depth, -planeNormal.y * depth, -planeNormal.z * depth)
+      } else if (1 - Math.abs(alignment) > 1e-6) {
         const q = new Quaternion().setFromUnitVectors(planeNormal, dir)
         const rotM = new Matrix4().makeRotationFromQuaternion(q)
         const toOrigin = new Matrix4().makeTranslation(-px, -py, -pz)
@@ -112,46 +123,210 @@ function featureGeometry(ext: ExtrudeFeature, sketch: Sketch, options: FeatureGe
   return baked
 }
 
+function finishMesh(mesh: Mesh) {
+  mesh.geometry.computeVertexNormals()
+  mesh.geometry.computeBoundingBox()
+  mesh.geometry.computeBoundingSphere()
+  return mesh
+}
+
+function unionSolid(solids: Mesh[], tool: Mesh): Mesh[] {
+  if (solids.length === 0) {
+    solids.push(tool)
+    return solids
+  }
+  try {
+    const next = finishMesh(CSG.union(solids[0], tool))
+    next.userData = solids[0].userData
+    solids[0].geometry.dispose()
+    tool.geometry.dispose()
+    solids[0] = next
+    for (let i = 1; i < solids.length; i++) {
+      const merged = finishMesh(CSG.union(solids[0], solids[i]))
+      merged.userData = solids[0].userData
+      solids[0].geometry.dispose()
+      solids[i].geometry.dispose()
+      solids[0] = merged
+    }
+    return [solids[0]]
+  } catch (err) {
+    console.warn('CSG union failed; keeping separate solid', err)
+    solids.push(tool)
+    return solids
+  }
+}
+
+function subtractSolid(solids: Mesh[], tool: Mesh): Mesh[] {
+  if (solids.length === 0) {
+    tool.geometry.dispose()
+    return solids
+  }
+  for (let i = 0; i < solids.length; i++) {
+    try {
+      const next = finishMesh(CSG.subtract(solids[i], tool))
+      next.userData = solids[i].userData
+      solids[i].geometry.dispose()
+      solids[i] = next
+    } catch (err) {
+      console.warn('CSG subtract failed', err)
+    }
+  }
+  tool.geometry.dispose()
+  return solids
+}
+
+function rotatedGeometry(geometry: BufferGeometry, axis: 'x' | 'y' | 'z', angleRad: number): BufferGeometry {
+  const cloned = geometry.clone()
+  const m = new Matrix4()
+  if (axis === 'x') m.makeRotationX(angleRad)
+  else if (axis === 'y') m.makeRotationY(angleRad)
+  else m.makeRotationZ(angleRad)
+  cloned.applyMatrix4(m)
+  cloned.computeVertexNormals()
+  cloned.computeBoundingBox()
+  cloned.computeBoundingSphere()
+  return cloned
+}
+
+const CUT_OVERCUT = 0.04
+
+function cutOvercut(depth: number): number {
+  // Keep the Boolean nudge smaller than shallow engraving cuts so a 0.8 mm
+  // letter pocket does not punch through a thin ornament wall.
+  return Math.min(CUT_OVERCUT, Math.max(0.004, Math.abs(depth) * 0.1))
+}
+
+function extrusionAxis(ext: ExtrudeFeature, sketch: Sketch): Vector3 {
+  if (ext.direction) {
+    const dir = new Vector3(...ext.direction)
+    if (dir.length() > 1e-6) return dir.normalize()
+  }
+  const [rx, ry, rz] = sketch.plane.rotation
+  const normal = new Vector3(0, 0, 1).applyEuler(new Euler(rx, ry, rz, 'XYZ')).normalize()
+  return ext.depth < 0 ? normal.multiplyScalar(-1) : normal
+}
+
+function cutExtrudeGeometry(ext: ExtrudeFeature, sketch: Sketch): BufferGeometry | null {
+  const sign = ext.depth < 0 ? -1 : 1
+  const overcut = cutOvercut(ext.depth)
+  const grown: ExtrudeFeature = { ...ext, depth: ext.depth + sign * overcut * 2 }
+  const geo = featureGeometry(grown, sketch)
+  if (!geo) return null
+  const axis = extrusionAxis(ext, sketch)
+  geo.translate(-axis.x * overcut, -axis.y * overcut, -axis.z * overcut)
+  geo.computeBoundingBox()
+  geo.computeBoundingSphere()
+  return geo
+}
+
+function cleanGeometry(geometry: BufferGeometry): BufferGeometry {
+  const merged = mergeVertices(geometry, 1e-4)
+  merged.computeVertexNormals()
+  merged.computeBoundingBox()
+  merged.computeBoundingSphere()
+  return merged
+}
+
+export interface PrintableModelInput {
+  sketches: Sketch[]
+  extrudes: ExtrudeFeature[]
+  revolves?: RevolveFeature[]
+  lofts?: LoftFeature[]
+  sweeps?: SweepFeature[]
+  shells?: ShellFeature[]
+  patterns?: PatternFeature[]
+  wraps?: WrapFeature[]
+}
+
+function sourceGeometry(
+  pattern: PatternFeature,
+  input: PrintableModelInput,
+): { geometry: BufferGeometry; operation: 'add' | 'cut' } | null {
+  const { sketches } = input
+  if (pattern.sourceKind === 'extrude') {
+    const ext = input.extrudes.find((e) => e.id === pattern.sourceId)
+    const sketch = ext ? sketches.find((s) => s.id === ext.sketchId) : undefined
+    if (!ext || !sketch) return null
+    const geometry = ext.operation === 'cut' ? cutExtrudeGeometry(ext, sketch) : featureGeometry(ext, sketch)
+    return geometry ? { geometry, operation: ext.operation } : null
+  }
+  if (pattern.sourceKind === 'revolve') {
+    const rev = (input.revolves ?? []).find((r) => r.id === pattern.sourceId)
+    if (!rev) return null
+    const geometry = buildRevolveGeometry(rev, sketches)
+    return geometry ? { geometry, operation: rev.operation === 'cut' ? 'cut' : 'add' } : null
+  }
+  if (pattern.sourceKind === 'loft') {
+    const loft = (input.lofts ?? []).find((l) => l.id === pattern.sourceId)
+    if (!loft) return null
+    const geometry = buildLoftGeometry(loft, sketches)
+    return geometry ? { geometry, operation: loft.operation } : null
+  }
+  const sweep = (input.sweeps ?? []).find((s) => s.id === pattern.sourceId)
+  if (!sweep) return null
+  const geometry = buildSweepGeometry(sweep, sketches)
+  return geometry ? { geometry, operation: sweep.operation } : null
+}
+
 /**
  * Build final solid meshes by applying features in order:
- * - add: append new positive volume
- * - cut: subtract volume from all current solids (pocket behavior)
+ * - add: union into the printable body
+ * - cut: subtract volume from current solids (pocket behavior)
  */
 export function buildSolidMeshes(extrudes: ExtrudeFeature[], sketches: Sketch[]): Mesh[] {
-  const solids: Mesh[] = []
+  return buildPrintableMeshes({ sketches, extrudes })
+}
 
-  for (const ext of extrudes) {
+export function buildPrintableMeshes(input: PrintableModelInput): Mesh[] {
+  const sketches = input.sketches
+  let solids: Mesh[] = []
+
+  const applyFeature = (geometry: BufferGeometry | null, operation: 'add' | 'cut', featureId: string) => {
+    if (!geometry) return
+    const mesh = new Mesh(geometry)
+    mesh.userData.featureId = featureId
+    if (operation === 'cut') solids = subtractSolid(solids, mesh)
+    else solids = unionSolid(solids, mesh)
+  }
+
+  for (const ext of input.extrudes) {
     const sketch = sketches.find((s) => s.id === ext.sketchId)
     if (!sketch) continue
+    const geometry = ext.operation === 'cut' ? cutExtrudeGeometry(ext, sketch) : featureGeometry(ext, sketch)
+    applyFeature(geometry, ext.operation, ext.id)
+  }
 
-    const featGeo = featureGeometry(ext, sketch)
-    if (!featGeo) continue
-    const featMesh = new Mesh(featGeo)
+  for (const rev of input.revolves ?? []) {
+    applyFeature(buildRevolveGeometry(rev, sketches), rev.operation === 'cut' ? 'cut' : 'add', rev.id)
+  }
+  for (const loft of input.lofts ?? []) {
+    applyFeature(buildLoftGeometry(loft, sketches), loft.operation, loft.id)
+  }
+  for (const sweep of input.sweeps ?? []) {
+    applyFeature(buildSweepGeometry(sweep, sketches), sweep.operation, sweep.id)
+  }
 
-    if (ext.operation === 'cut') {
-      if (solids.length === 0) {
-        featGeo.dispose()
-        continue
-      }
+  for (const wrap of input.wraps ?? []) {
+    applyFeature(buildWrapGeometry(wrap, sketches), wrap.operation, wrap.id)
+  }
 
-      for (let i = 0; i < solids.length; i++) {
-        const next = CSG.subtract(solids[i], featMesh)
-        next.geometry.computeVertexNormals()
-        next.geometry.computeBoundingBox()
-        next.geometry.computeBoundingSphere()
-        // CSG.subtract returns a brand-new Mesh — carry the originating
-        // feature id forward so callers can key off it instead of array
-        // index (which shifts whenever an earlier extrude is skipped).
-        next.userData = solids[i].userData
-        solids[i].geometry.dispose()
-        solids[i] = next
-      }
-      featGeo.dispose()
-      continue
+  for (const pattern of input.patterns ?? []) {
+    const source = sourceGeometry(pattern, input)
+    if (!source) continue
+    const count = Math.max(2, Math.round(pattern.count))
+    const step = ((pattern.angle || 360) / count) * Math.PI / 180
+    for (let i = 1; i < count; i++) {
+      applyFeature(rotatedGeometry(source.geometry, pattern.axis, step * i), source.operation, `${pattern.id}:${i}`)
     }
+    source.geometry.dispose()
+  }
 
-    featMesh.userData.featureId = ext.id
-    solids.push(featMesh)
+  for (const solid of solids) {
+    const cleaned = cleanGeometry(solid.geometry)
+    if (cleaned !== solid.geometry) {
+      solid.geometry.dispose()
+      solid.geometry = cleaned
+    }
   }
 
   return solids
@@ -195,8 +370,18 @@ export function buildModelSolidMeshes(
   extrudes: ExtrudeFeature[],
   shells: ShellFeature[],
   sketches: Sketch[],
+  revolves: RevolveFeature[] = [],
+  lofts: LoftFeature[] = [],
+  sweeps: SweepFeature[] = [],
+  patterns: PatternFeature[] = [],
+  wraps: WrapFeature[] = [],
 ): Mesh[] {
-  return applyShellFeatures(buildSolidMeshes(extrudes, sketches), shells, extrudes, sketches)
+  return applyShellFeatures(
+    buildPrintableMeshes({ sketches, extrudes, revolves, lofts, sweeps, patterns, wraps }),
+    shells,
+    extrudes,
+    sketches,
+  )
 }
 
 export function buildPreviewGeometry(extrude: ExtrudeFeature, sketches: Sketch[]): BufferGeometry | null {

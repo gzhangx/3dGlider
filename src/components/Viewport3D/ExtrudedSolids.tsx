@@ -3,7 +3,7 @@ import { ThreeEvent } from '@react-three/fiber'
 import { Vector3, Mesh, BufferGeometry, DoubleSide } from 'three'
 import { useModelStore } from '../../store/modelStore'
 import { useShallow } from 'zustand/react/shallow'
-import { planePoseFromHit } from '../../lib/planePose'
+import { planePoseFromSolidFace } from '../../lib/planePose'
 import { buildModelSolidMeshes, buildCutGeometries, buildPreviewGeometry, disposeSolidMeshes } from '../../lib/solidModel'
 
 interface HoverPreview {
@@ -46,7 +46,7 @@ function SolidMesh({
     if (mode !== 'view' || !newSketchArmed || !e.face) return
     e.stopPropagation()
     const worldNormal = e.face.normal.clone().transformDirection(e.object.matrixWorld).normalize()
-    startNewSketch(planePoseFromHit(worldNormal, e.point))
+    startNewSketch(planePoseFromSolidFace(worldNormal, e.point))
   }
 
   return (
@@ -83,17 +83,25 @@ function PreviewMesh({ geo, operation }: { geo: BufferGeometry; operation: 'add'
 }
 
 export function ExtrudedSolids() {
-  const { extrudes, shells, sketches, editingExtrudeId, previewExtrude } = useModelStore(useShallow((state) => ({
+  const { extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps, editingExtrudeId, previewExtrude } = useModelStore(useShallow((state) => ({
     extrudes: state.extrudes,
     shells: state.shells,
     sketches: state.sketches,
+    revolves: state.revolves,
+    lofts: state.lofts,
+    sweeps: state.sweeps,
+    patterns: state.patterns,
+    wraps: state.wraps,
     editingExtrudeId: state.editingExtrudeId,
     previewExtrude: state.previewExtrude,
   })))
   const [hoverPreview, setHoverPreview] = useState<HoverPreview | null>(null)
 
   const extrudesById = useMemo(() => new Map(extrudes.map((e) => [e.id, e])), [extrudes])
-  const solids = useMemo(() => buildModelSolidMeshes(extrudes, shells, sketches), [extrudes, shells, sketches])
+  const solids = useMemo(
+    () => buildModelSolidMeshes(extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps),
+    [extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps],
+  )
   const cutGeos = useMemo(() => buildCutGeometries(extrudes, sketches), [extrudes, sketches])
   const previewGeo = useMemo(
     () => previewExtrude ? buildPreviewGeometry(previewExtrude, sketches) : null,
@@ -101,7 +109,7 @@ export function ExtrudedSolids() {
   )
 
   const handleHover = (point: Vector3, normal: Vector3) => {
-    const pose = planePoseFromHit(normal, point)
+    const pose = planePoseFromSolidFace(normal, point)
     const lifted = point.clone().add(normal.clone().multiplyScalar(0.02))
     setHoverPreview({
       position: [lifted.x, lifted.y, lifted.z],

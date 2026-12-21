@@ -79,6 +79,13 @@
   padding: 4px;
 }
 
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0 6px;
+}
+
 .divider {
   height: 1px;
   background: #2a2a4a;

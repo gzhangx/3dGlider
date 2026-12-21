@@ -1,34 +1,16 @@
 import { Group, Mesh } from 'three'
-import { ExtrudeFeature, LoftFeature, RevolveFeature, ShellFeature, Sketch, SweepFeature } from '../store/modelStore'
+import { ExtrudeFeature, LoftFeature, PatternFeature, RevolveFeature, ShellFeature, Sketch, SweepFeature, WrapFeature } from '../store/modelStore'
 import { buildModelSolidMeshes, disposeSolidMeshes } from './solidModel'
-import { buildRevolveGeometry } from './revolveModel'
-import { buildLoftGeometry } from './loftModel'
-import { buildSweepGeometry } from './sweepModel'
 import { SCENE_TO_MM } from './units'
 
-export function exportSTEP(extrudes: ExtrudeFeature[], revolves: RevolveFeature[], lofts: LoftFeature[], sweeps: SweepFeature[], shells: ShellFeature[], sketches: Sketch[]) {
-  if (extrudes.length === 0 && revolves.length === 0 && lofts.length === 0 && sweeps.length === 0) return
+export function exportSTEP(extrudes: ExtrudeFeature[], revolves: RevolveFeature[], lofts: LoftFeature[], sweeps: SweepFeature[], shells: ShellFeature[], sketches: Sketch[], patterns: PatternFeature[] = [], wraps: WrapFeature[] = []) {
+  if (extrudes.length === 0 && revolves.length === 0 && lofts.length === 0 && sweeps.length === 0 && wraps.length === 0) return
 
   const group = new Group()
-  const solids = buildModelSolidMeshes(extrudes, shells, sketches)
+  const solids = buildModelSolidMeshes(extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps)
 
   for (const solid of solids) {
     group.add(new Mesh(solid.geometry))
-  }
-
-  const revolveGeos = revolves.map((r) => buildRevolveGeometry(r, sketches)).filter(Boolean)
-  for (const geo of revolveGeos) {
-    group.add(new Mesh(geo!))
-  }
-
-  const loftGeos = lofts.map((l) => buildLoftGeometry(l, sketches)).filter(Boolean)
-  for (const geo of loftGeos) {
-    group.add(new Mesh(geo!))
-  }
-
-  const sweepGeos = sweeps.map((s) => buildSweepGeometry(s, sketches)).filter(Boolean)
-  for (const geo of sweepGeos) {
-    group.add(new Mesh(geo!))
   }
 
   // Scale scene units → mm so CAD apps import at the correct size.
@@ -47,9 +29,6 @@ export function exportSTEP(extrudes: ExtrudeFeature[], revolves: RevolveFeature[
 
   // Dispose temporary geometry
   disposeSolidMeshes(solids)
-  revolveGeos.forEach((g) => g?.dispose())
-  loftGeos.forEach((g) => g?.dispose())
-  sweepGeos.forEach((g) => g?.dispose())
 }
 
 function num(n: number): string {

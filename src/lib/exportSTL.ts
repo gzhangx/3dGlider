@@ -1,71 +1,78 @@
 import { Group, Mesh } from 'three'
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js'
-import { ExtrudeFeature, LoftFeature, RevolveFeature, ShellFeature, Sketch, SweepFeature } from '../store/modelStore'
+import {
+  ExtrudeFeature, LoftFeature, PatternFeature, RevolveFeature, ShellFeature, Sketch, SweepFeature, WrapFeature,
+} from '../store/modelStore'
 import { buildModelSolidMeshes, disposeSolidMeshes } from './solidModel'
-import { buildRevolveGeometry } from './revolveModel'
-import { buildLoftGeometry } from './loftModel'
-import { buildSweepGeometry } from './sweepModel'
 import { SCENE_TO_MM } from './units'
 
-export function exportSTL(extrudes: ExtrudeFeature[], revolves: RevolveFeature[], lofts: LoftFeature[], sweeps: SweepFeature[], shells: ShellFeature[], sketches: Sketch[]) {
-  if (extrudes.length === 0 && revolves.length === 0 && lofts.length === 0 && sweeps.length === 0) return
+export interface ExportModelInput {
+  extrudes: ExtrudeFeature[]
+  revolves: RevolveFeature[]
+  lofts: LoftFeature[]
+  sweeps: SweepFeature[]
+  shells: ShellFeature[]
+  sketches: Sketch[]
+  patterns?: PatternFeature[]
+  wraps?: WrapFeature[]
+}
+
+function stlPayload(binary: unknown): Uint8Array {
+  if (binary instanceof DataView) {
+    const payload = new Uint8Array(binary.byteLength)
+    payload.set(new Uint8Array(binary.buffer, binary.byteOffset, binary.byteLength))
+    return payload
+  }
+  if (binary instanceof ArrayBuffer) return new Uint8Array(binary)
+  if (ArrayBuffer.isView(binary)) {
+    const view = binary as ArrayBufferView
+    const payload = new Uint8Array(view.byteLength)
+    payload.set(new Uint8Array(view.buffer, view.byteOffset, view.byteLength))
+    return payload
+  }
+  return new TextEncoder().encode(String(binary))
+}
+
+/** Binary STL in millimetres, ready for PrusaSlicer. */
+export function encodeSTL(input: ExportModelInput): Uint8Array | null {
+  const { extrudes, revolves, lofts, sweeps, shells, sketches, patterns = [], wraps = [] } = input
+  if (extrudes.length === 0 && revolves.length === 0 && lofts.length === 0 && sweeps.length === 0 && wraps.length === 0) return null
 
   const group = new Group()
-  const solids = buildModelSolidMeshes(extrudes, shells, sketches)
-
+  const solids = buildModelSolidMeshes(extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps)
   for (const solid of solids) {
     group.add(new Mesh(solid.geometry))
   }
 
-  const revolveGeos = revolves.map((r) => buildRevolveGeometry(r, sketches)).filter(Boolean)
-  for (const geo of revolveGeos) {
-    group.add(new Mesh(geo!))
-  }
-
-  const loftGeos = lofts.map((l) => buildLoftGeometry(l, sketches)).filter(Boolean)
-  for (const geo of loftGeos) {
-    group.add(new Mesh(geo!))
-  }
-
-  const sweepGeos = sweeps.map((s) => buildSweepGeometry(s, sketches)).filter(Boolean)
-  for (const geo of sweepGeos) {
-    group.add(new Mesh(geo!))
-  }
-
-  // Scale scene units → mm so slicers (PrusaSlicer, etc.) import at the correct size.
+  // Scale scene units → mm so slicers import at the correct size.
   group.scale.set(SCENE_TO_MM, SCENE_TO_MM, SCENE_TO_MM)
   group.updateMatrixWorld(true)
 
   const exporter = new STLExporter()
-  const binary: unknown = exporter.parse(group, { binary: true })
+  const payload = stlPayload(exporter.parse(group, { binary: true }))
+  disposeSolidMeshes(solids)
+  return payload
+}
 
-  let payload: Uint8Array
-  if (binary instanceof DataView) {
-    // Copy into ArrayBuffer-backed bytes so it is a valid BlobPart.
-    payload = new Uint8Array(binary.byteLength)
-    payload.set(new Uint8Array(binary.buffer, binary.byteOffset, binary.byteLength))
-  } else if (binary instanceof ArrayBuffer) {
-    payload = new Uint8Array(binary)
-  } else if (ArrayBuffer.isView(binary)) {
-    const view = binary as ArrayBufferView
-    payload = new Uint8Array(view.byteLength)
-    payload.set(new Uint8Array(view.buffer, view.byteOffset, view.byteLength))
-  } else {
-    // Fallback for typings/runtime mismatch; keep binary export behavior.
-    payload = new TextEncoder().encode(String(binary))
-  }
+export function exportSTL(
+  extrudes: ExtrudeFeature[],
+  revolves: RevolveFeature[],
+  lofts: LoftFeature[],
+  sweeps: SweepFeature[],
+  shells: ShellFeature[],
+  sketches: Sketch[],
+  patterns: PatternFeature[] = [],
+  filename = '3dglider_model.stl',
+  wraps: WrapFeature[] = [],
+) {
+  const payload = encodeSTL({ extrudes, revolves, lofts, sweeps, shells, sketches, patterns, wraps })
+  if (!payload) return
 
   const blob = new Blob([payload.buffer as ArrayBuffer], { type: 'application/octet-stream' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = '3dglider_model.stl'
+  a.download = filename
   a.click()
   URL.revokeObjectURL(url)
-
-  // Dispose temporary geometry
-  disposeSolidMeshes(solids)
-  revolveGeos.forEach((g) => g?.dispose())
-  loftGeos.forEach((g) => g?.dispose())
-  sweepGeos.forEach((g) => g?.dispose())
 }

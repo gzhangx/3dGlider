@@ -1,10 +1,11 @@
 import { create } from 'zustand'
 import { reapplyParametricConstraints, solveConstraints, solveConstraintsDetailed, type ConstraintSolveResult, type SolverDebugLog } from '../lib/constraintSolve'
 import { constraintElementIds, constraintsEquivalent, remapConstraintsAfterRemoval } from '../lib/constraintUtils'
+import { planeNormalFromPose } from '../lib/planePose'
 
 export type PlaneId = 'XY' | 'XZ' | 'YZ'
 export type AppMode = 'view' | 'sketch'
-export type SketchTool = 'select' | 'line' | 'rect' | 'circle' | 'cut' | 'coincidence'
+export type SketchTool = 'select' | 'line' | 'rect' | 'circle' | 'arc' | 'polygon' | 'text' | 'cut' | 'coincidence'
 
 export interface SketchPlanePose {
   rotation: [number, number, number]
@@ -99,6 +100,29 @@ export interface RevolveFeature {
   axisType: RevolveAxis
   axisElementId?: string  // line element id within the sketch, only when axisType === 'element'
   angle: number           // degrees, 1â€“360
+  operation?: 'add' | 'cut'
+  color?: string
+  opacity?: number
+}
+
+export type PatternAxis = 'x' | 'y' | 'z'
+export type PatternSourceKind = 'extrude' | 'revolve' | 'loft' | 'sweep'
+
+export interface PatternFeature {
+  id: string
+  sourceId: string
+  sourceKind: PatternSourceKind
+  count: number
+  angle: number
+  axis: PatternAxis
+}
+
+export interface WrapFeature {
+  id: string
+  sketchId: string
+  radius: number
+  depth: number
+  operation: 'add' | 'cut'
   color?: string
   opacity?: number
 }
@@ -138,6 +162,8 @@ export interface ModelData {
   lofts?: LoftFeature[]
   sweeps?: SweepFeature[]
   shells?: ShellFeature[]
+  patterns?: PatternFeature[]
+  wraps?: WrapFeature[]
   parameters?: Parameter[]
 }
 
@@ -157,7 +183,7 @@ function isSketchElement(value: unknown): value is SketchElement {
   return el.type === 'line' || el.type === 'rect' || el.type === 'circle' || el.type === 'arc'
 }
 
-function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: ExtrudeFeature[]; revolves: RevolveFeature[]; lofts: LoftFeature[]; sweeps: SweepFeature[]; shells: ShellFeature[]; parameters: Parameter[]; name?: string } | null {
+function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: ExtrudeFeature[]; revolves: RevolveFeature[]; lofts: LoftFeature[]; sweeps: SweepFeature[]; shells: ShellFeature[]; patterns: PatternFeature[]; wraps: WrapFeature[]; parameters: Parameter[]; name?: string } | null {
   if (!value || typeof value !== 'object') return null
   const raw = value as Partial<ModelData>
   // sketches is required; other arrays are optional and will default to empty arrays
@@ -168,6 +194,8 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
   const rawLofts = Array.isArray(raw.lofts) ? raw.lofts : []
   const rawSweeps = Array.isArray(raw.sweeps) ? raw.sweeps : []
   const rawShells = Array.isArray(raw.shells) ? raw.shells : []
+  const rawPatterns = Array.isArray(raw.patterns) ? raw.patterns : []
+  const rawWraps = Array.isArray(raw.wraps) ? raw.wraps : []
   const rawParameters = Array.isArray(raw.parameters) ? raw.parameters : []
 
   const sketches: Sketch[] = raw.sketches
@@ -240,6 +268,7 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
           const rawR = r as RevolveFeature & { color?: unknown; opacity?: unknown }
           return {
             id: r.id, sketchId: r.sketchId, axisType: r.axisType, angle: r.angle,
+            ...(rawR.operation === 'cut' ? { operation: 'cut' as const } : {}),
             ...(r.axisType === 'element' && typeof r.axisElementId === 'string' ? { axisElementId: r.axisElementId } : {}),
             ...(typeof rawR.color === 'string' ? { color: rawR.color } : {}),
             ...(typeof rawR.opacity === 'number' && Number.isFinite(rawR.opacity) ? { opacity: rawR.opacity } : {}),
@@ -313,6 +342,49 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
         })
     : []
 
+  const validPatternSources = new Set([
+    ...extrudes.map((e) => e.id),
+    ...revolves.map((r) => r.id),
+    ...lofts.map((l) => l.id),
+    ...sweeps.map((sw) => sw.id),
+  ])
+  const patterns: PatternFeature[] = rawPatterns
+    .filter((p): p is PatternFeature => !!p
+      && typeof p.id === 'string'
+      && typeof p.sourceId === 'string'
+      && (p.sourceKind === 'extrude' || p.sourceKind === 'revolve' || p.sourceKind === 'loft' || p.sourceKind === 'sweep')
+      && typeof p.count === 'number'
+      && Number.isFinite(p.count)
+      && p.count >= 2
+      && typeof p.angle === 'number'
+      && Number.isFinite(p.angle)
+      && (p.axis === 'x' || p.axis === 'y' || p.axis === 'z')
+      && validPatternSources.has(p.sourceId))
+    .map((p) => ({
+      id: p.id,
+      sourceId: p.sourceId,
+      sourceKind: p.sourceKind,
+      count: Math.max(2, Math.round(p.count)),
+      angle: p.angle,
+      axis: p.axis,
+    }))
+
+  const wraps: WrapFeature[] = rawWraps
+    .filter((w): w is WrapFeature => !!w
+      && typeof w.id === 'string'
+      && typeof w.sketchId === 'string'
+      && validSketchIds.has(w.sketchId)
+      && typeof w.radius === 'number' && Number.isFinite(w.radius) && w.radius > 0
+      && typeof w.depth === 'number' && Number.isFinite(w.depth) && w.depth > 0
+      && (w.operation === 'add' || w.operation === 'cut'))
+    .map((w) => ({
+      id: w.id,
+      sketchId: w.sketchId,
+      radius: w.radius,
+      depth: w.depth,
+      operation: w.operation,
+    }))
+
   const parameters: Parameter[] = Array.isArray(rawParameters)
     ? (rawParameters as unknown[]).filter((p): p is Parameter =>
         !!p && typeof p === 'object'
@@ -326,7 +398,7 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
     ? raw.name.trim()
     : undefined
 
-  return { sketches, extrudes, revolves, lofts, sweeps, shells, parameters, ...(name ? { name } : {}) }
+  return { sketches, extrudes, revolves, lofts, sweeps, shells, patterns, wraps, parameters, ...(name ? { name } : {}) }
 }
 
 export interface ModelState {
@@ -347,7 +419,15 @@ export interface ModelState {
   lofts: LoftFeature[]
   sweeps: SweepFeature[]
   shells: ShellFeature[]
+  patterns: PatternFeature[]
+  wraps: WrapFeature[]
   parameters: Parameter[]
+  sketchText: string
+  sketchTextHeightMm: number
+  sketchTextAngleDeg: number
+  sketchPolygonSides: number
+  sketchPolygonRadiusMm: number
+  sketchCircleRadiusMm: number
   selectedElementId: string | null
   selectedElementId2: string | null       // second selection for angle constraint
   selectedElementIds: string[]            // full multi-select set (slot1==[0], slot2==[1])
@@ -395,6 +475,13 @@ export interface ModelState {
   setSolverDebugEnabled: (v: boolean) => void
   commitSolvedSketch: (result: ConstraintSolveResult) => void
   addSketchElement: (el: SketchElement) => void
+  addSketchElements: (els: SketchElement[]) => void
+  setSketchText: (text: string) => void
+  setSketchTextHeightMm: (heightMm: number) => void
+  setSketchTextAngleDeg: (angleDeg: number) => void
+  setSketchPolygonSides: (sides: number) => void
+  setSketchPolygonRadiusMm: (radiusMm: number) => void
+  setSketchCircleRadiusMm: (radiusMm: number) => void
   updateSketchElement: (id: string, updates: Partial<SketchElement>) => void
   replaceSketchElements: (elements: SketchElement[]) => void
   deleteSketchElement: (id: string) => void
@@ -411,8 +498,8 @@ export interface ModelState {
   setExtrudeAppearance: (id: string, color: string, opacity: number) => void
   setEditingExtrudeId: (id: string | null) => void
   setPreviewExtrude: (preview: ExtrudeFeature | null) => void
-  addRevolve: (sketchId: string, axisType: RevolveAxis, angle: number, axisElementId?: string, id?: string) => string
-  updateRevolve: (id: string, axisType: RevolveAxis, angle: number, axisElementId?: string) => void
+  addRevolve: (sketchId: string, axisType: RevolveAxis, angle: number, axisElementId?: string, id?: string, operation?: 'add' | 'cut') => string
+  updateRevolve: (id: string, axisType: RevolveAxis, angle: number, axisElementId?: string, operation?: 'add' | 'cut') => void
   deleteRevolve: (id: string) => void
   setRevolveAppearance: (id: string, color: string, opacity: number) => void
   addLoft: (sketchId1: string, sketchId2: string, operation?: 'add' | 'cut', id?: string) => string
@@ -421,6 +508,10 @@ export interface ModelState {
   deleteSweep: (id: string) => void
   addShell: (sketchId: string, thickness: number, id?: string) => string
   deleteShell: (id: string) => void
+  addPattern: (sourceId: string, sourceKind: PatternSourceKind, count: number, angle?: number, axis?: PatternAxis, id?: string) => string
+  deletePattern: (id: string) => void
+  addWrap: (sketchId: string, radius: number, depth: number, operation?: 'add' | 'cut', id?: string) => string
+  deleteWrap: (id: string) => void
   addParameter: (name: string, value: number, id?: string) => string
   updateParameter: (id: string, name: string, value: number) => void
   deleteParameter: (id: string) => void
@@ -450,7 +541,15 @@ export const useModelStore = create<ModelState>((set, get) => ({
   lofts: [],
   sweeps: [],
   shells: [],
+  patterns: [],
+  wraps: [],
   parameters: [],
+  sketchText: 'Merry',
+  sketchTextHeightMm: 8,
+  sketchTextAngleDeg: 0,
+  sketchPolygonSides: 12,
+  sketchPolygonRadiusMm: 0,
+  sketchCircleRadiusMm: 0,
   selectedElementId: null,
   selectedElementId2: null,
   selectedElementIds: [],
@@ -584,6 +683,34 @@ export const useModelStore = create<ModelState>((set, get) => ({
     }
   }),
 
+  addSketchElements: (els) => set((s) => {
+    let lineCounter = s.lineCounter
+    let rectCounter = s.rectCounter
+    let circleCounter = s.circleCounter
+    let arcCounter = s.arcCounter
+    const named = els.map((el) => {
+      let name = el.name
+      if (!name) {
+        if (el.type === 'line') { lineCounter += 1; name = `Line${lineCounter}` }
+        else if (el.type === 'rect') { rectCounter += 1; name = `Rect${rectCounter}` }
+        else if (el.type === 'circle') { circleCounter += 1; name = `Circle${circleCounter}` }
+        else if (el.type === 'arc') { arcCounter += 1; name = `Arc${arcCounter}` }
+      }
+      return { ...el, ...(name ? { name } : {}) }
+    })
+    return {
+      sketchElements: [...s.sketchElements, ...named],
+      lineCounter, rectCounter, circleCounter, arcCounter,
+    }
+  }),
+
+  setSketchText: (sketchText) => set({ sketchText }),
+  setSketchTextHeightMm: (sketchTextHeightMm) => set({ sketchTextHeightMm }),
+  setSketchTextAngleDeg: (sketchTextAngleDeg) => set({ sketchTextAngleDeg }),
+  setSketchPolygonSides: (sides) => set({ sketchPolygonSides: Math.max(3, Math.min(64, Math.round(sides) || 12)) }),
+  setSketchPolygonRadiusMm: (radiusMm) => set({ sketchPolygonRadiusMm: Math.max(0, radiusMm) }),
+  setSketchCircleRadiusMm: (radiusMm) => set({ sketchCircleRadiusMm: Math.max(0, radiusMm) }),
+
   updateSketchElement: (id, updates) =>
     set((s) => ({
       sketchElements: s.sketchElements.map((el) => el.id === id ? { ...el, ...updates } as SketchElement : el),
@@ -650,6 +777,7 @@ export const useModelStore = create<ModelState>((set, get) => ({
   deleteExtrude: (id) =>
     set((s) => ({
       extrudes: s.extrudes.filter((e) => e.id !== id),
+      patterns: s.patterns.filter((p) => p.sourceId !== id),
       editingExtrudeId: s.editingExtrudeId === id ? null : s.editingExtrudeId,
       previewExtrude: s.previewExtrude?.id === id ? null : s.previewExtrude,
     })),
@@ -669,27 +797,37 @@ export const useModelStore = create<ModelState>((set, get) => ({
   setPreviewPlane: (previewPlane) => set({ previewPlane }),
   setActivePlane: (plane) => set({ activePlane: plane }),
 
-  addRevolve: (sketchId, axisType, angle, axisElementId, id = crypto.randomUUID()) => {
+  addRevolve: (sketchId, axisType, angle, axisElementId, id = crypto.randomUUID(), operation = 'add') => {
     set((s) => ({
       revolves: [...s.revolves, {
         id, sketchId, axisType, angle,
+        ...(operation === 'cut' ? { operation: 'cut' as const } : {}),
         ...(axisType === 'element' && axisElementId ? { axisElementId } : {}),
       }],
     }))
     return id
   },
 
-  updateRevolve: (id, axisType, angle, axisElementId) =>
+  updateRevolve: (id, axisType, angle, axisElementId, operation) =>
     set((s) => ({
       revolves: s.revolves.map((r) =>
         r.id === id
-          ? { ...r, axisType, angle, ...(axisType === 'element' && axisElementId ? { axisElementId } : { axisElementId: undefined }) }
+          ? {
+              ...r,
+              axisType,
+              angle,
+              ...(operation === 'cut' ? { operation: 'cut' as const } : { operation: undefined }),
+              ...(axisType === 'element' && axisElementId ? { axisElementId } : { axisElementId: undefined }),
+            }
           : r
       ),
     })),
 
   deleteRevolve: (id) =>
-    set((s) => ({ revolves: s.revolves.filter((r) => r.id !== id) })),
+    set((s) => ({
+      revolves: s.revolves.filter((r) => r.id !== id),
+      patterns: s.patterns.filter((p) => p.sourceId !== id),
+    })),
 
   setRevolveAppearance: (id, color, opacity) =>
     set((s) => ({ revolves: s.revolves.map((r) => r.id === id ? { ...r, color, opacity } : r) })),
@@ -702,7 +840,10 @@ export const useModelStore = create<ModelState>((set, get) => ({
   },
 
   deleteLoft: (id) =>
-    set((s) => ({ lofts: s.lofts.filter((l) => l.id !== id) })),
+    set((s) => ({
+      lofts: s.lofts.filter((l) => l.id !== id),
+      patterns: s.patterns.filter((p) => p.sourceId !== id),
+    })),
 
   addSweep: (profileSketchId, pathSketchId, operation = 'add', id = crypto.randomUUID()) => {
     set((s) => ({
@@ -712,7 +853,10 @@ export const useModelStore = create<ModelState>((set, get) => ({
   },
 
   deleteSweep: (id) =>
-    set((s) => ({ sweeps: s.sweeps.filter((sw) => sw.id !== id) })),
+    set((s) => ({
+      sweeps: s.sweeps.filter((sw) => sw.id !== id),
+      patterns: s.patterns.filter((p) => p.sourceId !== id),
+    })),
 
   addShell: (sketchId, thickness, id = crypto.randomUUID()) => {
     set((s) => ({
@@ -723,6 +867,31 @@ export const useModelStore = create<ModelState>((set, get) => ({
 
   deleteShell: (id) =>
     set((s) => ({ shells: s.shells.filter((sh) => sh.id !== id) })),
+
+  addPattern: (sourceId, sourceKind, count, angle = 360, axis = 'z', id = crypto.randomUUID()) => {
+    set((s) => ({
+      patterns: [...s.patterns, {
+        id, sourceId, sourceKind,
+        count: Math.max(2, Math.round(count)),
+        angle,
+        axis,
+      }],
+    }))
+    return id
+  },
+
+  deletePattern: (id) =>
+    set((s) => ({ patterns: s.patterns.filter((p) => p.id !== id) })),
+
+  addWrap: (sketchId, radius, depth, operation = 'cut', id = crypto.randomUUID()) => {
+    set((s) => ({
+      wraps: [...s.wraps, { id, sketchId, radius, depth, operation }],
+    }))
+    return id
+  },
+
+  deleteWrap: (id) =>
+    set((s) => ({ wraps: s.wraps.filter((w) => w.id !== id) })),
 
   addParameter: (name, value, id = crypto.randomUUID()) => {
     set((s) => ({ parameters: [...s.parameters, { id, name, value }] }))
@@ -755,6 +924,7 @@ export const useModelStore = create<ModelState>((set, get) => ({
       previewPlane: null,
       newSketchArmed: false,
       activeTool: 'select',
+      sketchTextAngleDeg: typeof plane !== 'string' && Math.abs(planeNormalFromPose(plane).z) < 0.35 ? 90 : 0,
       constructionMode: false,
       sketchElements: [],
       sketchConstraints: [],
@@ -776,6 +946,7 @@ export const useModelStore = create<ModelState>((set, get) => ({
         newSketchArmed: false,
         activeTool: 'select',
         constructionMode: false,
+        sketchTextAngleDeg: Math.abs(planeNormalFromPose(target.plane).z) < 0.35 ? 90 : 0,
         sketchElements: target.elements,
         sketchConstraints: target.constraints ?? [],
         selectedElementId: null,
@@ -818,6 +989,14 @@ export const useModelStore = create<ModelState>((set, get) => ({
       const lofts = droppedSketchId ? s.lofts.filter((l) => l.sketchId1 !== droppedSketchId && l.sketchId2 !== droppedSketchId) : s.lofts
       const sweeps = droppedSketchId ? s.sweeps.filter((sw) => sw.profileSketchId !== droppedSketchId && sw.pathSketchId !== droppedSketchId) : s.sweeps
       const shells = droppedSketchId ? s.shells.filter((sh) => sh.sketchId !== droppedSketchId) : s.shells
+      const wraps = droppedSketchId ? s.wraps.filter((w) => w.sketchId !== droppedSketchId) : s.wraps
+      const remainingFeatureIds = new Set([
+        ...extrudes.map((e) => e.id),
+        ...revolves.map((r) => r.id),
+        ...lofts.map((l) => l.id),
+        ...sweeps.map((sw) => sw.id),
+      ])
+      const patterns = s.patterns.filter((p) => remainingFeatureIds.has(p.sourceId))
 
       return {
         mode: 'view',
@@ -839,6 +1018,8 @@ export const useModelStore = create<ModelState>((set, get) => ({
         lofts,
         sweeps,
         shells,
+        patterns,
+        wraps,
       }
     })
     return newSketchId
@@ -899,6 +1080,8 @@ export const useModelStore = create<ModelState>((set, get) => ({
       lofts: parsed.lofts,
       sweeps: parsed.sweeps,
       shells: parsed.shells,
+      patterns: parsed.patterns,
+      wraps: parsed.wraps,
       parameters: parsed.parameters,
       documentName,
       lineCounter,

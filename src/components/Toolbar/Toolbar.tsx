@@ -10,13 +10,13 @@ const ScriptEditor = lazy(() => import('../ScriptEditor/ScriptEditor').then((mod
 
 export function Toolbar() {
   const {
-    mode, activePlane, extrudes, revolves, lofts, sweeps, shells, sketches, parameters,
+    mode, activePlane, extrudes, revolves, lofts, sweeps, shells, patterns, wraps, sketches, parameters,
     sketchElements, sketchConstraints, editingSketchId,
     exitSketch, loadModel, resetSketchView, hideOtherSketches, setHideOtherSketches, documentName, setDocumentName,
   } = useModelStore(useShallow((state) => ({
     mode: state.mode, activePlane: state.activePlane, extrudes: state.extrudes,
     revolves: state.revolves, lofts: state.lofts, sweeps: state.sweeps,
-    shells: state.shells, sketches: state.sketches, parameters: state.parameters,
+    shells: state.shells, patterns: state.patterns, wraps: state.wraps, sketches: state.sketches, parameters: state.parameters,
     sketchElements: state.sketchElements, sketchConstraints: state.sketchConstraints,
     editingSketchId: state.editingSketchId, exitSketch: state.exitSketch,
     loadModel: state.loadModel, resetSketchView: state.resetSketchView,
@@ -68,6 +68,8 @@ export function Toolbar() {
       lofts,
       sweeps,
       shells,
+      patterns,
+      wraps,
       parameters,
     }
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
@@ -102,14 +104,14 @@ export function Toolbar() {
     }
   }
 
-  const hasExports = extrudes.length > 0 || revolves.length > 0 || lofts.length > 0 || sweeps.length > 0
+  const hasExports = extrudes.length > 0 || revolves.length > 0 || lofts.length > 0 || sweeps.length > 0 || wraps.length > 0
   const handleExportSTL = async () => {
     const { exportSTL } = await import('../../lib/exportSTL')
-    exportSTL(extrudes, revolves, lofts, sweeps, shells, sketches)
+    exportSTL(extrudes, revolves, lofts, sweeps, shells, sketches, patterns, `${sanitizeDownloadFilename(documentName)}.stl`, wraps)
   }
   const handleExportSTEP = async () => {
     const { exportSTEP } = await import('../../lib/exportSTEP')
-    exportSTEP(extrudes, revolves, lofts, sweeps, shells, sketches)
+    exportSTEP(extrudes, revolves, lofts, sweeps, shells, sketches, patterns, wraps)
   }
 
   return (
@@ -131,7 +133,7 @@ export function Toolbar() {
 
         <div className={styles.status}>
           {mode === 'view' && (
-            <span className={styles.hint}>Use New Sketch, then pick XY / XZ / YZ or click a flat extruded face</span>
+            <span className={styles.hint}>New Sketch on XY for polygons and wrap channels, or click a face to engrave text</span>
           )}
           {mode === 'sketch' && (
             <>

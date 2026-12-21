@@ -21,6 +21,9 @@ const TOOLS: ToolBtn[] = [
   { id: 'line',    label: 'Line',      key: 'L', icon: '╱' },
   { id: 'rect',    label: 'Rectangle', key: 'R', icon: '▭' },
   { id: 'circle',  label: 'Circle',    key: 'C', icon: '◯' },
+  { id: 'arc',     label: 'Arc',       key: 'A', icon: '◠' },
+  { id: 'polygon', label: 'Polygon',   key: 'P', icon: '⬡' },
+  { id: 'text',    label: 'Text',      key: 'T', icon: 'T' },
   { id: 'cut',     label: 'Cut',       key: 'X', icon: '✂' },
   { id: 'coincidence', label: 'Coincidence', key: 'O', icon: '⊙' },
 ]
@@ -42,6 +45,10 @@ export function SketchSidebar() {
     selectedElementIds, selectedPointRefs, selectElement2,
     updateSketchElement, addSketchConstraint, deleteSketchConstraint, applyConstraints,
     setHighlightElementIds, showElementNames, setShowElementNames,
+    sketchText, sketchTextHeightMm, sketchTextAngleDeg, sketchPolygonSides,
+    sketchPolygonRadiusMm, sketchCircleRadiusMm,
+    setSketchText, setSketchTextHeightMm, setSketchTextAngleDeg, setSketchPolygonSides,
+    setSketchPolygonRadiusMm, setSketchCircleRadiusMm,
   } = useModelStore(useShallow((state) => ({
     mode: state.mode, activeTool: state.activeTool, constructionMode: state.constructionMode,
     snapToGrid: state.snapToGrid, snapToOtherPlanes: state.snapToOtherPlanes,
@@ -56,6 +63,12 @@ export function SketchSidebar() {
     addSketchConstraint: state.addSketchConstraint, deleteSketchConstraint: state.deleteSketchConstraint,
     applyConstraints: state.applyConstraints, setHighlightElementIds: state.setHighlightElementIds,
     showElementNames: state.showElementNames, setShowElementNames: state.setShowElementNames,
+    sketchText: state.sketchText, sketchTextHeightMm: state.sketchTextHeightMm,
+    sketchTextAngleDeg: state.sketchTextAngleDeg, sketchPolygonSides: state.sketchPolygonSides,
+    sketchPolygonRadiusMm: state.sketchPolygonRadiusMm, sketchCircleRadiusMm: state.sketchCircleRadiusMm,
+    setSketchText: state.setSketchText, setSketchTextHeightMm: state.setSketchTextHeightMm,
+    setSketchTextAngleDeg: state.setSketchTextAngleDeg, setSketchPolygonSides: state.setSketchPolygonSides,
+    setSketchPolygonRadiusMm: state.setSketchPolygonRadiusMm, setSketchCircleRadiusMm: state.setSketchCircleRadiusMm,
   })))
 
   const [input1, setInput1] = useState('')   // length / width / radius
@@ -256,6 +269,94 @@ export function SketchSidebar() {
   return (
     <aside className={styles.sidebar}>
       <span className={styles.heading}>Tools</span>
+      {activeTool === 'text' && (
+        <div className={styles.section}>
+          <span className={styles.heading}>Text</span>
+          <input
+            className={styles.constraintInput}
+            type="text"
+            value={sketchText}
+            onChange={(e) => setSketchText(e.target.value)}
+            placeholder="Merry Xmas"
+          />
+          <label className={styles.constraintRow}>
+            Height
+            <input
+              className={styles.constraintInput}
+              type="number"
+              min={0.5}
+              step={0.5}
+              value={sketchTextHeightMm}
+              onChange={(e) => setSketchTextHeightMm(Number(e.target.value) || 8)}
+            />
+            mm
+          </label>
+          <label className={styles.constraintRow}>
+            Angle
+            <input
+              className={styles.constraintInput}
+              type="number"
+              step={15}
+              value={sketchTextAngleDeg}
+              onChange={(e) => setSketchTextAngleDeg(Number(e.target.value) || 0)}
+            />
+            °
+          </label>
+          <span className={styles.hint}>Click the sketch to place the text center. Face sketches start at 90° for vertical engraving, then pocket into the solid.</span>
+        </div>
+      )}
+
+      {activeTool === 'circle' && (
+        <div className={styles.section}>
+          <span className={styles.heading}>Circle</span>
+          <label className={styles.constraintRow}>
+            Radius
+            <input
+              className={styles.constraintInput}
+              type="number"
+              min={0}
+              step={0.1}
+              value={sketchCircleRadiusMm || ''}
+              placeholder="drag"
+              onChange={(e) => setSketchCircleRadiusMm(Number(e.target.value) || 0)}
+            />
+            mm
+          </label>
+          <span className={styles.hint}>Leave radius empty to drag. A set radius places the circle on the first click.</span>
+        </div>
+      )}
+
+      {activeTool === 'polygon' && (
+        <div className={styles.section}>
+          <span className={styles.heading}>Polygon</span>
+          <label className={styles.constraintRow}>
+            Sides
+            <input
+              className={styles.constraintInput}
+              type="number"
+              min={3}
+              max={64}
+              value={sketchPolygonSides}
+              onChange={(e) => setSketchPolygonSides(Number(e.target.value) || 12)}
+            />
+          </label>
+          <label className={styles.constraintRow}>
+            Radius
+            <input
+              className={styles.constraintInput}
+              type="number"
+              min={0}
+              step={0.1}
+              value={sketchPolygonRadiusMm || ''}
+              placeholder="drag"
+              onChange={(e) => setSketchPolygonRadiusMm(Number(e.target.value) || 0)}
+            />
+            mm
+          </label>
+          <span className={styles.hint}>Click center, then a vertex. A set radius uses that size. 12 sides matches the ornament and maze base.</span>
+        </div>
+      )}
+
       {TOOLS.map((t) => (
         <button
           key={t.id}

@@ -11,9 +11,6 @@ import { PlaneGizmo } from './PlaneGizmo'
 import { SketchPlane } from './SketchPlane'
 import { CommittedSketches } from './CommittedSketches'
 import { ExtrudedSolids } from './ExtrudedSolids'
-import { RevolvedSolids } from './RevolvedSolids'
-import { LoftedSolids } from './LoftedSolids'
-import { SweepedSolids } from './SweepedSolids'
 
 // camera-controls ACTION enum values
 const ACTION_NONE = 0
@@ -145,9 +142,6 @@ export function Scene() {
       {!(mode === 'sketch' && hideOtherSketches) && (
         <>
           <ExtrudedSolids />
-          <RevolvedSolids />
-          <LoftedSolids />
-          <SweepedSolids />
           <CommittedSketches />
         </>
       )}

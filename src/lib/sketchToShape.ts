@@ -209,8 +209,11 @@ export function sketchElementsToShape(
   }
 
   // ── Mixed loop (lines + arcs) ─────────────────────────────────────────────
+  // Line-only loops are already handled above. Running mixed extraction on the
+  // same lines would emit a duplicate profile and break polygon extrudes.
+  const arcs = elements_.filter((e): e is SketchArc => e.type === 'arc')
   const segs = elements_.filter((e): e is SketchLine | SketchArc => e.type === 'line' || e.type === 'arc')
-  if (segs.length >= 2) {
+  if (arcs.length > 0 && segs.length >= 2) {
     const { loops, rep } = extractMixedLoops(segs)
     for (const path of loops) {
       if (path.length < 2) continue
