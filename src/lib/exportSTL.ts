@@ -4,6 +4,7 @@ import {
   ExtrudeFeature, LoftFeature, PatternFeature, RevolveFeature, ShellFeature, Sketch, SweepFeature, WrapFeature,
 } from '../store/modelStore'
 import { buildModelSolidMeshes, disposeSolidMeshes } from './solidModel'
+import { initManifold } from './manifoldBoolean'
 import { SCENE_TO_MM } from './units'
 
 export interface ExportModelInput {
@@ -54,7 +55,7 @@ export function encodeSTL(input: ExportModelInput): Uint8Array | null {
   return payload
 }
 
-export function exportSTL(
+export async function exportSTL(
   extrudes: ExtrudeFeature[],
   revolves: RevolveFeature[],
   lofts: LoftFeature[],
@@ -65,6 +66,7 @@ export function exportSTL(
   filename = '3dglider_model.stl',
   wraps: WrapFeature[] = [],
 ) {
+  await initManifold()
   const payload = encodeSTL({ extrudes, revolves, lofts, sweeps, shells, sketches, patterns, wraps })
   if (!payload) return
 

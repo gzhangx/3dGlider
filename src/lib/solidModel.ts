@@ -1,6 +1,8 @@
 import { Mesh, BufferGeometry, ExtrudeGeometry, Matrix4, Euler, Vector3, Quaternion, Shape } from 'three'
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { CSG } from 'three-csg-ts'
+import {
+  extrudePolygons, geometryToManifold, manifoldToGeometry, requireManifold,
+  scaleManifold, transformManifold, translateManifold, type SolidManifold,
+} from './manifoldBoolean'
 import {
   ExtrudeFeature, LoftFeature, PatternFeature, RevolveFeature, ShellFeature, Sketch, SketchElement, SweepFeature, WrapFeature,
 } from '../store/modelStore'
@@ -123,69 +125,157 @@ function featureGeometry(ext: ExtrudeFeature, sketch: Sketch, options: FeatureGe
   return baked
 }
 
-function finishMesh(mesh: Mesh) {
-  mesh.geometry.computeVertexNormals()
-  mesh.geometry.computeBoundingBox()
-  mesh.geometry.computeBoundingSphere()
-  return mesh
+function shapeContours(shapes: Shape[], segments: number): Array<Array<[number, number]>> {
+  const sample = (path: Shape) => path.getPoints(segments).map((point) => [point.x, point.y] as [number, number])
+  const contours: Array<Array<[number, number]>> = []
+  for (const shape of shapes) {
+    contours.push(sample(shape))
+    for (const hole of shape.holes) contours.push(sample(hole as Shape))
+  }
+  return contours
 }
 
-function unionSolid(solids: Mesh[], tool: Mesh): Mesh[] {
-  if (solids.length === 0) {
-    solids.push(tool)
-    return solids
-  }
-  try {
-    const next = finishMesh(CSG.union(solids[0], tool))
-    next.userData = solids[0].userData
-    solids[0].geometry.dispose()
-    tool.geometry.dispose()
-    solids[0] = next
-    for (let i = 1; i < solids.length; i++) {
-      const merged = finishMesh(CSG.union(solids[0], solids[i]))
-      merged.userData = solids[0].userData
-      solids[0].geometry.dispose()
-      solids[i].geometry.dispose()
-      solids[0] = merged
+function featureManifold(
+  ext: ExtrudeFeature,
+  sketch: Sketch,
+  options: FeatureGeometryOptions = {},
+): SolidManifold | null {
+  const shapes = sketchElementsToShape(sketch.elements)
+  if (shapes.length === 0) return null
+
+  const depth = Math.abs(ext.depth)
+  let solid = extrudePolygons(shapeContours(shapes, profileCurveSegments(sketch.elements) * 2), depth)
+  if (!solid) return null
+
+  if (options.profileInset) {
+    const bounds = profileBounds(shapes)
+    if (!bounds) {
+      solid.delete()
+      return null
     }
-    return [solids[0]]
+    const width = bounds.maxX - bounds.minX
+    const height = bounds.maxY - bounds.minY
+    if (width <= options.profileInset * 2 || height <= options.profileInset * 2) {
+      solid.delete()
+      return null
+    }
+    const cx = (bounds.minX + bounds.maxX) / 2
+    const cy = (bounds.minY + bounds.maxY) / 2
+    solid = translateManifold(solid, -cx, -cy, 0)
+    solid = scaleManifold(solid, (width - options.profileInset * 2) / width, (height - options.profileInset * 2) / height, 1)
+    solid = translateManifold(solid, cx, cy, 0)
+  }
+  if (ext.symmetric) {
+    solid = translateManifold(solid, 0, 0, -depth / 2)
+  } else if (ext.depth < 0) {
+    solid = translateManifold(solid, 0, 0, -depth)
+  }
+  if (options.axialShift) solid = translateManifold(solid, 0, 0, options.axialShift)
+
+  const [rx, ry, rz] = sketch.plane.rotation
+  const [px, py, pz] = planeOffsetPosition(sketch.plane.rotation, sketch.plane.offset)
+  const matrix = new Matrix4()
+  matrix.makeRotationFromEuler(new Euler(rx, ry, rz, 'XYZ'))
+  matrix.setPosition(px, py, pz)
+  solid = transformManifold(solid, matrix.elements)
+
+  if (ext.direction) {
+    const dir = new Vector3(...ext.direction)
+    if (dir.length() > 1e-6) {
+      dir.normalize()
+      const planeNormal = new Vector3(0, 0, 1).applyEuler(new Euler(rx, ry, rz, 'XYZ')).normalize()
+      const alignment = planeNormal.dot(dir)
+      if (alignment < -1 + 1e-6 && !ext.symmetric) {
+        solid = translateManifold(solid, -planeNormal.x * depth, -planeNormal.y * depth, -planeNormal.z * depth)
+      } else if (1 - Math.abs(alignment) > 1e-6) {
+        const quaternion = new Quaternion().setFromUnitVectors(planeNormal, dir)
+        const rotation = new Matrix4().makeRotationFromQuaternion(quaternion)
+        const toOrigin = new Matrix4().makeTranslation(-px, -py, -pz)
+        const fromOrigin = new Matrix4().makeTranslation(px, py, pz)
+        solid = transformManifold(solid, fromOrigin.multiply(rotation).multiply(toOrigin).elements)
+      }
+    }
+  }
+  return solid
+}
+
+function cutExtrudeManifold(ext: ExtrudeFeature, sketch: Sketch): SolidManifold | null {
+  const sign = ext.depth < 0 ? -1 : 1
+  const overcut = cutOvercut(ext.depth)
+  const grown: ExtrudeFeature = { ...ext, depth: ext.depth + sign * overcut * 2 }
+  const solid = featureManifold(grown, sketch)
+  if (!solid) return null
+  const axis = extrusionAxis(ext, sketch)
+  return translateManifold(solid, -axis.x * overcut, -axis.y * overcut, -axis.z * overcut)
+}
+
+function geometryManifold(geometry: BufferGeometry | null): SolidManifold | null {
+  if (!geometry) return null
+  try {
+    return geometryToManifold(geometry)
+  } finally {
+    geometry.dispose()
+  }
+}
+
+interface BuiltSolid {
+  solid: SolidManifold
+  featureId: string
+}
+
+function unionSolid(solids: BuiltSolid[], tool: SolidManifold, featureId: string): BuiltSolid[] {
+  if (solids.length === 0) return [{ solid: tool, featureId }]
+  try {
+    let next = solids[0].solid.add(tool)
+    solids[0].solid.delete()
+    tool.delete()
+    for (let i = 1; i < solids.length; i++) {
+      const merged = next.add(solids[i].solid)
+      next.delete()
+      solids[i].solid.delete()
+      next = merged
+    }
+    return [{ solid: next, featureId: solids[0].featureId }]
   } catch (err) {
-    console.warn('CSG union failed; keeping separate solid', err)
-    solids.push(tool)
+    console.warn('Solid union failed; keeping separate solid', err)
+    solids.push({ solid: tool, featureId })
     return solids
   }
 }
 
-function subtractSolid(solids: Mesh[], tool: Mesh): Mesh[] {
+function subtractSolid(solids: BuiltSolid[], tool: SolidManifold): BuiltSolid[] {
   if (solids.length === 0) {
-    tool.geometry.dispose()
+    tool.delete()
     return solids
   }
   for (let i = 0; i < solids.length; i++) {
     try {
-      const next = finishMesh(CSG.subtract(solids[i], tool))
-      next.userData = solids[i].userData
-      solids[i].geometry.dispose()
-      solids[i] = next
+      const next = solids[i].solid.subtract(tool)
+      solids[i].solid.delete()
+      solids[i] = { solid: next, featureId: solids[i].featureId }
     } catch (err) {
-      console.warn('CSG subtract failed', err)
+      console.warn('Solid subtract failed', err)
     }
   }
-  tool.geometry.dispose()
+  tool.delete()
   return solids
 }
 
-function rotatedGeometry(geometry: BufferGeometry, axis: 'x' | 'y' | 'z', angleRad: number): BufferGeometry {
-  const cloned = geometry.clone()
-  const m = new Matrix4()
-  if (axis === 'x') m.makeRotationX(angleRad)
-  else if (axis === 'y') m.makeRotationY(angleRad)
-  else m.makeRotationZ(angleRad)
-  cloned.applyMatrix4(m)
-  cloned.computeVertexNormals()
-  cloned.computeBoundingBox()
-  cloned.computeBoundingSphere()
-  return cloned
+function rotatedManifold(solid: SolidManifold, axis: 'x' | 'y' | 'z', angleRad: number): SolidManifold {
+  const matrix = new Matrix4()
+  if (axis === 'x') matrix.makeRotationX(angleRad)
+  else if (axis === 'y') matrix.makeRotationY(angleRad)
+  else matrix.makeRotationZ(angleRad)
+  return solid.transform(Array.from(matrix.elements) as [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number])
+}
+
+function solidsToMeshes(solids: BuiltSolid[]): Mesh[] {
+  return solids.map(({ solid, featureId }) => {
+    const mesh = new Mesh(manifoldToGeometry(solid))
+    mesh.userData.featureId = featureId
+    solid.delete()
+    return mesh
+  })
 }
 
 const CUT_OVERCUT = 0.04
@@ -206,27 +296,6 @@ function extrusionAxis(ext: ExtrudeFeature, sketch: Sketch): Vector3 {
   return ext.depth < 0 ? normal.multiplyScalar(-1) : normal
 }
 
-function cutExtrudeGeometry(ext: ExtrudeFeature, sketch: Sketch): BufferGeometry | null {
-  const sign = ext.depth < 0 ? -1 : 1
-  const overcut = cutOvercut(ext.depth)
-  const grown: ExtrudeFeature = { ...ext, depth: ext.depth + sign * overcut * 2 }
-  const geo = featureGeometry(grown, sketch)
-  if (!geo) return null
-  const axis = extrusionAxis(ext, sketch)
-  geo.translate(-axis.x * overcut, -axis.y * overcut, -axis.z * overcut)
-  geo.computeBoundingBox()
-  geo.computeBoundingSphere()
-  return geo
-}
-
-function cleanGeometry(geometry: BufferGeometry): BufferGeometry {
-  const merged = mergeVertices(geometry, 1e-4)
-  merged.computeVertexNormals()
-  merged.computeBoundingBox()
-  merged.computeBoundingSphere()
-  return merged
-}
-
 export interface PrintableModelInput {
   sketches: Sketch[]
   extrudes: ExtrudeFeature[]
@@ -238,34 +307,34 @@ export interface PrintableModelInput {
   wraps?: WrapFeature[]
 }
 
-function sourceGeometry(
+function sourceManifold(
   pattern: PatternFeature,
   input: PrintableModelInput,
-): { geometry: BufferGeometry; operation: 'add' | 'cut' } | null {
+): { solid: SolidManifold; operation: 'add' | 'cut' } | null {
   const { sketches } = input
   if (pattern.sourceKind === 'extrude') {
     const ext = input.extrudes.find((e) => e.id === pattern.sourceId)
     const sketch = ext ? sketches.find((s) => s.id === ext.sketchId) : undefined
     if (!ext || !sketch) return null
-    const geometry = ext.operation === 'cut' ? cutExtrudeGeometry(ext, sketch) : featureGeometry(ext, sketch)
-    return geometry ? { geometry, operation: ext.operation } : null
+    const solid = ext.operation === 'cut' ? cutExtrudeManifold(ext, sketch) : featureManifold(ext, sketch)
+    return solid ? { solid, operation: ext.operation } : null
   }
   if (pattern.sourceKind === 'revolve') {
     const rev = (input.revolves ?? []).find((r) => r.id === pattern.sourceId)
     if (!rev) return null
-    const geometry = buildRevolveGeometry(rev, sketches)
-    return geometry ? { geometry, operation: rev.operation === 'cut' ? 'cut' : 'add' } : null
+    const solid = geometryManifold(buildRevolveGeometry(rev, sketches))
+    return solid ? { solid, operation: rev.operation === 'cut' ? 'cut' : 'add' } : null
   }
   if (pattern.sourceKind === 'loft') {
     const loft = (input.lofts ?? []).find((l) => l.id === pattern.sourceId)
     if (!loft) return null
-    const geometry = buildLoftGeometry(loft, sketches)
-    return geometry ? { geometry, operation: loft.operation } : null
+    const solid = geometryManifold(buildLoftGeometry(loft, sketches))
+    return solid ? { solid, operation: loft.operation } : null
   }
   const sweep = (input.sweeps ?? []).find((s) => s.id === pattern.sourceId)
   if (!sweep) return null
-  const geometry = buildSweepGeometry(sweep, sketches)
-  return geometry ? { geometry, operation: sweep.operation } : null
+  const solid = geometryManifold(buildSweepGeometry(sweep, sketches))
+  return solid ? { solid, operation: sweep.operation } : null
 }
 
 /**
@@ -277,58 +346,75 @@ export function buildSolidMeshes(extrudes: ExtrudeFeature[], sketches: Sketch[])
   return buildPrintableMeshes({ sketches, extrudes })
 }
 
-export function buildPrintableMeshes(input: PrintableModelInput): Mesh[] {
+function buildPrintableSolids(input: PrintableModelInput): BuiltSolid[] {
+  requireManifold()
   const sketches = input.sketches
-  let solids: Mesh[] = []
+  let solids: BuiltSolid[] = []
 
-  const applyFeature = (geometry: BufferGeometry | null, operation: 'add' | 'cut', featureId: string) => {
-    if (!geometry) return
-    const mesh = new Mesh(geometry)
-    mesh.userData.featureId = featureId
-    if (operation === 'cut') solids = subtractSolid(solids, mesh)
-    else solids = unionSolid(solids, mesh)
+  const applyFeature = (solid: SolidManifold | null, operation: 'add' | 'cut', featureId: string) => {
+    if (!solid) return
+    if (operation === 'cut') solids = subtractSolid(solids, solid)
+    else solids = unionSolid(solids, solid, featureId)
   }
 
   for (const ext of input.extrudes) {
     const sketch = sketches.find((s) => s.id === ext.sketchId)
     if (!sketch) continue
-    const geometry = ext.operation === 'cut' ? cutExtrudeGeometry(ext, sketch) : featureGeometry(ext, sketch)
-    applyFeature(geometry, ext.operation, ext.id)
+    const solid = ext.operation === 'cut' ? cutExtrudeManifold(ext, sketch) : featureManifold(ext, sketch)
+    applyFeature(solid, ext.operation, ext.id)
   }
 
   for (const rev of input.revolves ?? []) {
-    applyFeature(buildRevolveGeometry(rev, sketches), rev.operation === 'cut' ? 'cut' : 'add', rev.id)
+    applyFeature(geometryManifold(buildRevolveGeometry(rev, sketches)), rev.operation === 'cut' ? 'cut' : 'add', rev.id)
   }
   for (const loft of input.lofts ?? []) {
-    applyFeature(buildLoftGeometry(loft, sketches), loft.operation, loft.id)
+    applyFeature(geometryManifold(buildLoftGeometry(loft, sketches)), loft.operation, loft.id)
   }
   for (const sweep of input.sweeps ?? []) {
-    applyFeature(buildSweepGeometry(sweep, sketches), sweep.operation, sweep.id)
+    applyFeature(geometryManifold(buildSweepGeometry(sweep, sketches)), sweep.operation, sweep.id)
   }
 
   for (const wrap of input.wraps ?? []) {
-    applyFeature(buildWrapGeometry(wrap, sketches), wrap.operation, wrap.id)
+    applyFeature(geometryManifold(buildWrapGeometry(wrap, sketches)), wrap.operation, wrap.id)
   }
 
   for (const pattern of input.patterns ?? []) {
-    const source = sourceGeometry(pattern, input)
+    const source = sourceManifold(pattern, input)
     if (!source) continue
     const count = Math.max(2, Math.round(pattern.count))
     const step = ((pattern.angle || 360) / count) * Math.PI / 180
     for (let i = 1; i < count; i++) {
-      applyFeature(rotatedGeometry(source.geometry, pattern.axis, step * i), source.operation, `${pattern.id}:${i}`)
+      applyFeature(rotatedManifold(source.solid, pattern.axis, step * i), source.operation, `${pattern.id}:${i}`)
     }
-    source.geometry.dispose()
+    source.solid.delete()
   }
 
-  for (const solid of solids) {
-    const cleaned = cleanGeometry(solid.geometry)
-    if (cleaned !== solid.geometry) {
-      solid.geometry.dispose()
-      solid.geometry = cleaned
-    }
-  }
+  return solids
+}
 
+export function buildPrintableMeshes(input: PrintableModelInput): Mesh[] {
+  return solidsToMeshes(buildPrintableSolids(input))
+}
+
+function applyShellSolids(
+  solids: BuiltSolid[],
+  shells: ShellFeature[],
+  extrudes: ExtrudeFeature[],
+  sketches: Sketch[],
+): BuiltSolid[] {
+  for (const shell of shells) {
+    const source = [...extrudes].reverse().find((ext) => ext.sketchId === shell.sketchId && ext.operation === 'add')
+    const sketch = sketches.find((item) => item.id === shell.sketchId)
+    if (!source || !sketch || shell.thickness <= 0 || shell.thickness >= Math.abs(source.depth)) continue
+
+    const directionSign = source.symmetric || source.depth > 0 ? 1 : -1
+    const tool = featureManifold(source, sketch, {
+      profileInset: shell.thickness,
+      axialShift: directionSign * shell.thickness,
+    })
+    if (!tool) continue
+    solids = subtractSolid(solids, tool)
+  }
   return solids
 }
 
@@ -339,31 +425,13 @@ export function applyShellFeatures(
   extrudes: ExtrudeFeature[],
   sketches: Sketch[],
 ): Mesh[] {
-  for (const shell of shells) {
-    const source = [...extrudes].reverse().find((ext) => ext.sketchId === shell.sketchId && ext.operation === 'add')
-    const sketch = sketches.find((item) => item.id === shell.sketchId)
-    if (!source || !sketch || shell.thickness <= 0 || shell.thickness >= Math.abs(source.depth)) continue
-
-    const directionSign = source.symmetric || source.depth > 0 ? 1 : -1
-    const innerGeometry = featureGeometry(source, sketch, {
-      profileInset: shell.thickness,
-      axialShift: directionSign * shell.thickness,
-    })
-    if (!innerGeometry) continue
-    const tool = new Mesh(innerGeometry)
-
-    for (let i = 0; i < solids.length; i++) {
-      const next = CSG.subtract(solids[i], tool)
-      next.geometry.computeVertexNormals()
-      next.geometry.computeBoundingBox()
-      next.geometry.computeBoundingSphere()
-      next.userData = solids[i].userData
-      solids[i].geometry.dispose()
-      solids[i] = next
-    }
-    innerGeometry.dispose()
-  }
-  return solids
+  requireManifold()
+  const built = solids.map((mesh) => ({
+    solid: geometryToManifold(mesh.geometry),
+    featureId: String(mesh.userData.featureId ?? ''),
+  }))
+  for (const mesh of solids) mesh.geometry.dispose()
+  return solidsToMeshes(applyShellSolids(built, shells, extrudes, sketches))
 }
 
 export function buildModelSolidMeshes(
@@ -376,12 +444,12 @@ export function buildModelSolidMeshes(
   patterns: PatternFeature[] = [],
   wraps: WrapFeature[] = [],
 ): Mesh[] {
-  return applyShellFeatures(
-    buildPrintableMeshes({ sketches, extrudes, revolves, lofts, sweeps, patterns, wraps }),
+  return solidsToMeshes(applyShellSolids(
+    buildPrintableSolids({ sketches, extrudes, revolves, lofts, sweeps, patterns, wraps }),
     shells,
     extrudes,
     sketches,
-  )
+  ))
 }
 
 export function buildPreviewGeometry(extrude: ExtrudeFeature, sketches: Sketch[]): BufferGeometry | null {

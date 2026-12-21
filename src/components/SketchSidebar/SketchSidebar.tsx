@@ -302,7 +302,7 @@ export function SketchSidebar() {
             />
             °
           </label>
-          <span className={styles.hint}>Click the sketch to place the text center. Face sketches start at 90° for vertical engraving, then pocket into the solid.</span>
+          <span className={styles.hint}>Click the sketch to place the text center. Face sketches start at -90° so the first letter is at the top, then pocket into the solid.</span>
         </div>
       )}
 

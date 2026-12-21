@@ -107,11 +107,11 @@ export function Toolbar() {
   const hasExports = extrudes.length > 0 || revolves.length > 0 || lofts.length > 0 || sweeps.length > 0 || wraps.length > 0
   const handleExportSTL = async () => {
     const { exportSTL } = await import('../../lib/exportSTL')
-    exportSTL(extrudes, revolves, lofts, sweeps, shells, sketches, patterns, `${sanitizeDownloadFilename(documentName)}.stl`, wraps)
+    await exportSTL(extrudes, revolves, lofts, sweeps, shells, sketches, patterns, `${sanitizeDownloadFilename(documentName)}.stl`, wraps)
   }
   const handleExportSTEP = async () => {
     const { exportSTEP } = await import('../../lib/exportSTEP')
-    exportSTEP(extrudes, revolves, lofts, sweeps, shells, sketches, patterns, wraps)
+    await exportSTEP(extrudes, revolves, lofts, sweeps, shells, sketches, patterns, wraps)
   }
 
   return (

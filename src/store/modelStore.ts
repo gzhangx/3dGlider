@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { reapplyParametricConstraints, solveConstraints, solveConstraintsDetailed, type ConstraintSolveResult, type SolverDebugLog } from '../lib/constraintSolve'
 import { constraintElementIds, constraintsEquivalent, remapConstraintsAfterRemoval } from '../lib/constraintUtils'
-import { planeNormalFromPose } from '../lib/planePose'
+import { defaultSketchTextAngleDeg } from '../lib/planePose'
 
 export type PlaneId = 'XY' | 'XZ' | 'YZ'
 export type AppMode = 'view' | 'sketch'
@@ -924,7 +924,7 @@ export const useModelStore = create<ModelState>((set, get) => ({
       previewPlane: null,
       newSketchArmed: false,
       activeTool: 'select',
-      sketchTextAngleDeg: typeof plane !== 'string' && Math.abs(planeNormalFromPose(plane).z) < 0.35 ? 90 : 0,
+      sketchTextAngleDeg: typeof plane !== 'string' ? defaultSketchTextAngleDeg(plane) : 0,
       constructionMode: false,
       sketchElements: [],
       sketchConstraints: [],
@@ -946,7 +946,7 @@ export const useModelStore = create<ModelState>((set, get) => ({
         newSketchArmed: false,
         activeTool: 'select',
         constructionMode: false,
-        sketchTextAngleDeg: Math.abs(planeNormalFromPose(target.plane).z) < 0.35 ? 90 : 0,
+        sketchTextAngleDeg: defaultSketchTextAngleDeg(target.plane),
         sketchElements: target.elements,
         sketchConstraints: target.constraints ?? [],
         selectedElementId: null,

@@ -1,10 +1,12 @@
 import { Group, Mesh } from 'three'
 import { ExtrudeFeature, LoftFeature, PatternFeature, RevolveFeature, ShellFeature, Sketch, SweepFeature, WrapFeature } from '../store/modelStore'
 import { buildModelSolidMeshes, disposeSolidMeshes } from './solidModel'
+import { initManifold } from './manifoldBoolean'
 import { SCENE_TO_MM } from './units'
 
-export function exportSTEP(extrudes: ExtrudeFeature[], revolves: RevolveFeature[], lofts: LoftFeature[], sweeps: SweepFeature[], shells: ShellFeature[], sketches: Sketch[], patterns: PatternFeature[] = [], wraps: WrapFeature[] = []) {
+export async function exportSTEP(extrudes: ExtrudeFeature[], revolves: RevolveFeature[], lofts: LoftFeature[], sweeps: SweepFeature[], shells: ShellFeature[], sketches: Sketch[], patterns: PatternFeature[] = [], wraps: WrapFeature[] = []) {
   if (extrudes.length === 0 && revolves.length === 0 && lofts.length === 0 && sweeps.length === 0 && wraps.length === 0) return
+  await initManifold()
 
   const group = new Group()
   const solids = buildModelSolidMeshes(extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps)

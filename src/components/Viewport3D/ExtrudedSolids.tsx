@@ -5,6 +5,7 @@ import { useModelStore } from '../../store/modelStore'
 import { useShallow } from 'zustand/react/shallow'
 import { planePoseFromSolidFace } from '../../lib/planePose'
 import { buildModelSolidMeshes, buildCutGeometries, buildPreviewGeometry, disposeSolidMeshes } from '../../lib/solidModel'
+import { initManifold, isManifoldReady } from '../../lib/manifoldBoolean'
 
 interface HoverPreview {
   position: [number, number, number]
@@ -96,11 +97,20 @@ export function ExtrudedSolids() {
     previewExtrude: state.previewExtrude,
   })))
   const [hoverPreview, setHoverPreview] = useState<HoverPreview | null>(null)
+  const [solidsReady, setSolidsReady] = useState(isManifoldReady)
+
+  useEffect(() => {
+    let cancelled = false
+    void initManifold().then(() => {
+      if (!cancelled) setSolidsReady(true)
+    })
+    return () => { cancelled = true }
+  }, [])
 
   const extrudesById = useMemo(() => new Map(extrudes.map((e) => [e.id, e])), [extrudes])
   const solids = useMemo(
-    () => buildModelSolidMeshes(extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps),
-    [extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps],
+    () => solidsReady ? buildModelSolidMeshes(extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps) : [],
+    [solidsReady, extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps],
   )
   const cutGeos = useMemo(() => buildCutGeometries(extrudes, sketches), [extrudes, sketches])
   const previewGeo = useMemo(

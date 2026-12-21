@@ -4,6 +4,9 @@ import react from '@vitejs/plugin-react'
 export default defineConfig(({ command }) => ({
   plugins: [react()],
   base: command === 'build' ? '/3dGlider/' : '/',
+  test: {
+    setupFiles: ['./tests/setupManifold.ts'],
+  },
   build: {
     rollupOptions: {
       output: {

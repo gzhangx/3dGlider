@@ -87,7 +87,7 @@ for (const word of words) {
   const ny = Math.sin(rad);
   const height = 0.55;
   await api.startFaceSketch(word.angle, apothem);
-  await api.addText(word.text, 0, 4.2, height, 90);
+  await api.addText(word.text, 0, 4.2, height, -90);
   await api.exitSketch();
   await api.addExtrude('last', 0.08, 'cut', [-nx, -ny, 0]);
 }

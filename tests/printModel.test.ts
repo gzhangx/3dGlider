@@ -101,13 +101,34 @@ describe('printable modeling', () => {
 
   it('rotates text for vertical face engraving', () => {
     const flat = textToSketchLines('I', { x: 0, y: 0 }, 1, 0.12, 0)
-    const turned = textToSketchLines('I', { x: 0, y: 0 }, 1, 0.12, 90)
+    const turned = textToSketchLines('I', { x: 0, y: 0 }, 1, 0.12, -90)
     const span = (lines: typeof flat, axis: 'x' | 'y') => {
       const vals = lines.flatMap((line) => [line.start[axis], line.end[axis]])
       return Math.max(...vals) - Math.min(...vals)
     }
     expect(span(turned, 'x')).toBeGreaterThan(span(flat, 'x'))
     expect(span(turned, 'y')).toBeLessThan(span(flat, 'y') + 1e-6)
+  })
+
+  it('puts the first letter at the top of vertical face text', () => {
+    const lines = textToSketchLines('AB', { x: 0, y: 0 }, 1, 0.12, -90)
+    const aCount = textToSketchLines('A', { x: 0, y: 0 }, 1, 0.12, -90).length
+    const centroidY = (slice: typeof lines) => {
+      const ys = slice.flatMap((line) => [line.start.y, line.end.y])
+      return ys.reduce((sum, y) => sum + y, 0) / ys.length
+    }
+    expect(centroidY(lines.slice(0, aCount))).toBeGreaterThan(centroidY(lines.slice(aCount)))
+
+    const turned = textToSketchLines('F', { x: 0, y: 0 }, 1, 0.12, -90)
+    const pts = turned.flatMap((line) => [line.start, line.end])
+    const maxX = Math.max(...pts.map((p) => p.x))
+    const minX = Math.min(...pts.map((p) => p.x))
+    const spanY = (edge: number) => {
+      const ys = pts.filter((p) => Math.abs(p.x - edge) < 0.05).map((p) => p.y)
+      return Math.max(...ys) - Math.min(...ys)
+    }
+    // The top bar of F is wider than its foot, and -90° turns that top toward +X.
+    expect(spanY(maxX)).toBeGreaterThan(spanY(minX))
   })
 
   it('wrap-cuts maze channels into a cylindrical shell', () => {

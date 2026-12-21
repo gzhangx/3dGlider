@@ -3,8 +3,9 @@ import { useShallow } from 'zustand/react/shallow'
 import { Grid, CameraControls } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import { Box3, PlaneGeometry, EdgesGeometry, DoubleSide, Vector3 } from 'three'
+import type { CameraControls as CameraControlsImpl } from '@react-three/drei'
 import { useModelStore, SketchPlanePose } from '../../store/modelStore'
-import { planeNormalFromPose, planeOriginFromPose } from '../../lib/planePose'
+import { planeNormalFromPose, planeOriginFromPose, planeYAxisFromPose } from '../../lib/planePose'
 import { PLANE_SIZE, distanceToFitPlane } from '../../lib/units'
 import { AxesHelper } from './AxesHelper'
 import { PlaneGizmo } from './PlaneGizmo'
@@ -16,6 +17,26 @@ import { ExtrudedSolids } from './ExtrudedSolids'
 const ACTION_NONE = 0
 const ACTION_ROTATE = 1
 const ACTION_TRUCK = 2
+const WORLD_UP = new Vector3(0, 1, 0)
+
+function lookAtSketchPlane(
+  controls: CameraControlsImpl,
+  cameraUp: Vector3,
+  plane: SketchPlanePose,
+  distance: number,
+) {
+  const normal = planeNormalFromPose(plane)
+  const origin = planeOriginFromPose(plane)
+  cameraUp.copy(planeYAxisFromPose(plane))
+  controls.updateCameraUp()
+  controls.setLookAt(
+    origin.x + normal.x * distance,
+    origin.y + normal.y * distance,
+    origin.z + normal.z * distance,
+    origin.x, origin.y, origin.z,
+    true,
+  )
+}
 
 function PreviewPlane({ plane }: { plane: SketchPlanePose }) {
   const position = planeOriginFromPose(plane)
@@ -52,6 +73,7 @@ export function Scene() {
   const { camera } = useThree()
   const controlsRef = useRef<CameraControls>(null)
   const initialViewSet = useRef(false)
+  const sketchViewActive = useRef(false)
   const plateDist = distanceToFitPlane('fov' in camera && typeof camera.fov === 'number' ? camera.fov : 50)
 
   useLayoutEffect(() => {
@@ -70,33 +92,27 @@ export function Scene() {
     return () => cancelAnimationFrame(id)
   }, [])
 
-  // Snap camera perpendicular to plane when entering sketch mode
+  // Snap camera perpendicular to plane when entering sketch mode.
+  // Sketch +Y stays screen-up so placed text reads in the same direction as the sketch.
   useEffect(() => {
-    if (!activePlane || !controlsRef.current) return
-    const normal = planeNormalFromPose(activePlane)
-    const origin = planeOriginFromPose(activePlane)
-    controlsRef.current.setLookAt(
-      origin.x + normal.x * plateDist,
-      origin.y + normal.y * plateDist,
-      origin.z + normal.z * plateDist,
-      origin.x, origin.y, origin.z,
-      true,
-    )
-  }, [activePlane, plateDist])
+    if (!controlsRef.current) return
+    if (!activePlane) {
+      if (!sketchViewActive.current) return
+      sketchViewActive.current = false
+      camera.up.copy(WORLD_UP)
+      controlsRef.current.updateCameraUp()
+      controlsRef.current.applyCameraUp()
+      return
+    }
+    sketchViewActive.current = true
+    lookAtSketchPlane(controlsRef.current, camera.up, activePlane, plateDist)
+  }, [activePlane, plateDist, camera])
 
   // Reset sketch view on demand (same logic as entering sketch mode)
   useEffect(() => {
     if (!sketchViewResetCounter || !activePlane || !controlsRef.current) return
-    const normal = planeNormalFromPose(activePlane)
-    const origin = planeOriginFromPose(activePlane)
-    controlsRef.current.setLookAt(
-      origin.x + normal.x * plateDist,
-      origin.y + normal.y * plateDist,
-      origin.z + normal.z * plateDist,
-      origin.x, origin.y, origin.z,
-      true,
-    )
-  }, [sketchViewResetCounter, activePlane, plateDist])
+    lookAtSketchPlane(controlsRef.current, camera.up, activePlane, plateDist)
+  }, [sketchViewResetCounter, activePlane, plateDist, camera])
 
   // Left-drag orbits only when no sketch tool is active.
   // Select and draw tools use the left button, so it must not move the camera.

@@ -99,7 +99,7 @@ await api.addCircle(0, 0, 2.5);
 Add an arc. Angles are degrees, counterclockwise from +X.
 
 #### `addText(text, x, y, height, angleDeg?)`
-Place engraving-ready text outlines. `height` is in scene units (1 unit = 10 mm). `(x, y)` is the center of the text block. Rotation turns around that center, so `90` keeps vertical text on a narrow ornament face.
+Place engraving-ready text outlines. `height` is in scene units (1 unit = 10 mm). `(x, y)` is the center of the text block. Rotation turns around that center, so `-90` keeps vertical text on a narrow ornament face with the first letter at the top.
 
 #### `addPolygon(cx, cy, radius, sides?, rotationDeg?)`
 Add a regular polygon as closed lines. `radius` is the vertex radius. Use 12 sides for the maze base and ornament sleeve.

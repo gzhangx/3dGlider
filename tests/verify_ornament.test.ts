@@ -21,7 +21,7 @@ describe('ornament sleeve', () => {
     const basis = new Matrix4().makeRotationFromEuler(new Euler(...pose.rotation, 'XYZ'))
     const xAxis = new Vector3(1, 0, 0).applyMatrix4(basis)
     const yAxis = new Vector3(0, 1, 0).applyMatrix4(basis)
-    const lines = textToSketchLines(text, { x: 0, y: 4.2 }, height, 0.12, 90)
+    const lines = textToSketchLines(text, { x: 0, y: 4.2 }, height, 0.12, -90)
 
     for (const line of lines) {
       for (const p of [line.start, line.end]) {
@@ -73,6 +73,23 @@ describe('ornament sleeve', () => {
     }
     expect(pocketFloor).toBeGreaterThan(10)
     expect(punchedThrough).toBe(0)
+
+    const geometry = carved[0].geometry
+    const positions = geometry.getAttribute('position')
+    const index = geometry.index
+    const edges = new Map<string, number>()
+    const keyOf = (i: number) => `${positions.getX(i).toFixed(5)},${positions.getY(i).toFixed(5)},${positions.getZ(i).toFixed(5)}`
+    const triCount = index ? index.count / 3 : positions.count / 3
+    for (let t = 0; t < triCount; t++) {
+      const ids = [0, 1, 2].map((c) => index ? index.getX(t * 3 + c) : t * 3 + c)
+      for (let e = 0; e < 3; e++) {
+        const a = keyOf(ids[e])
+        const b = keyOf(ids[(e + 1) % 3])
+        const id = a < b ? `${a}|${b}` : `${b}|${a}`
+        edges.set(id, (edges.get(id) ?? 0) + 1)
+      }
+    }
+    expect([...edges.values()].filter((count) => count === 1)).toHaveLength(0)
 
     disposeSolidMeshes(plain)
     disposeSolidMeshes(carved)

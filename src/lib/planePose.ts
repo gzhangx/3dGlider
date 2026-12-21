@@ -32,6 +32,19 @@ export function isVerticalFacePose(pose: SketchPlanePose, eps = 0.35): boolean {
   return Math.abs(planeNormalFromPose(pose).z) < eps
 }
 
+/** Sketch +Y in world space. Face sketches keep this along world Z. */
+export function planeYAxisFromPose(pose: SketchPlanePose): Vector3 {
+  return new Vector3(0, 1, 0).applyEuler(new Euler(...pose.rotation, 'XYZ')).normalize()
+}
+
+/**
+ * Vertical face text starts at -90° so the first letter is at the top
+ * and letter tops point to sketch +X, which reads correctly from outside.
+ */
+export function defaultSketchTextAngleDeg(pose: SketchPlanePose): number {
+  return isVerticalFacePose(pose) ? -90 : 0
+}
+
 /** Face pick for a solid. Vertical prism faces keep sketch Y along world Z. */
 export function planePoseFromSolidFace(normal: Vector3, point: Vector3): SketchPlanePose {
   const n = normal.clone().normalize()
