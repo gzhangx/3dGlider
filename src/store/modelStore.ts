@@ -436,6 +436,8 @@ export interface ModelState {
   highlightElementIds: string[]
   showSketchNavigator: boolean
   hideOtherSketches: boolean
+  showSketches: boolean
+  showSolids: boolean
   editingSketchId: string | null
   editingExtrudeId: string | null
   previewExtrude: ExtrudeFeature | null
@@ -470,6 +472,8 @@ export interface ModelState {
   resetSketchView: () => void
   setShowSketchNavigator: (v: boolean) => void
   setHideOtherSketches: (v: boolean) => void
+  setShowSketches: (v: boolean) => void
+  setShowSolids: (v: boolean) => void
   setShowElementNames: (v: boolean) => void
   setDocumentName: (name: string) => void
   setSolverDebugEnabled: (v: boolean) => void
@@ -558,6 +562,8 @@ export const useModelStore = create<ModelState>((set, get) => ({
   highlightElementIds: [],
   showSketchNavigator: false,
   hideOtherSketches: true,
+  showSketches: true,
+  showSolids: true,
   editingSketchId: null,
   editingExtrudeId: null,
   previewExtrude: null,
@@ -653,6 +659,8 @@ export const useModelStore = create<ModelState>((set, get) => ({
   resetSketchView: () => set((s) => ({ sketchViewResetCounter: s.sketchViewResetCounter + 1 })),
   setShowSketchNavigator: (showSketchNavigator) => set({ showSketchNavigator }),
   setHideOtherSketches: (hideOtherSketches) => set({ hideOtherSketches }),
+  setShowSketches: (showSketches) => set({ showSketches }),
+  setShowSolids: (showSolids) => set({ showSolids }),
   setShowElementNames: (showElementNames) => set({ showElementNames }),
   setDocumentName: (documentName) => set({ documentName }),
   setSolverDebugEnabled: (solverDebugEnabled) => {

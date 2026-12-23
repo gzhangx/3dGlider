@@ -61,13 +61,15 @@ function PreviewPlane({ plane }: { plane: SketchPlanePose }) {
 }
 
 export function Scene() {
-  const { activePlane, mode, activeTool, isDraggingPoint, sketchViewResetCounter, hideOtherSketches, previewPlane } = useModelStore(useShallow((state) => ({
+  const { activePlane, mode, activeTool, isDraggingPoint, sketchViewResetCounter, hideOtherSketches, showSketches, showSolids, previewPlane } = useModelStore(useShallow((state) => ({
     activePlane: state.activePlane,
     mode: state.mode,
     activeTool: state.activeTool,
     isDraggingPoint: state.isDraggingPoint,
     sketchViewResetCounter: state.sketchViewResetCounter,
     hideOtherSketches: state.hideOtherSketches,
+    showSketches: state.showSketches,
+    showSolids: state.showSolids,
     previewPlane: state.previewPlane,
   })))
   const { camera } = useThree()
@@ -155,12 +157,8 @@ export function Scene() {
         </>
       )}
 
-      {!(mode === 'sketch' && hideOtherSketches) && (
-        <>
-          <ExtrudedSolids />
-          <CommittedSketches />
-        </>
-      )}
+      {showSolids && !(mode === 'sketch' && hideOtherSketches) && <ExtrudedSolids />}
+      {showSketches && !(mode === 'sketch' && hideOtherSketches) && <CommittedSketches />}
 
       {mode === 'sketch' && <SketchPlane />}
 

@@ -12,7 +12,8 @@ export function Toolbar() {
   const {
     mode, activePlane, extrudes, revolves, lofts, sweeps, shells, patterns, wraps, sketches, parameters,
     sketchElements, sketchConstraints, editingSketchId,
-    exitSketch, loadModel, resetSketchView, hideOtherSketches, setHideOtherSketches, documentName, setDocumentName,
+    exitSketch, loadModel, resetSketchView, hideOtherSketches, setHideOtherSketches,
+    showSketches, setShowSketches, showSolids, setShowSolids, documentName, setDocumentName,
   } = useModelStore(useShallow((state) => ({
     mode: state.mode, activePlane: state.activePlane, extrudes: state.extrudes,
     revolves: state.revolves, lofts: state.lofts, sweeps: state.sweeps,
@@ -21,6 +22,8 @@ export function Toolbar() {
     editingSketchId: state.editingSketchId, exitSketch: state.exitSketch,
     loadModel: state.loadModel, resetSketchView: state.resetSketchView,
     hideOtherSketches: state.hideOtherSketches, setHideOtherSketches: state.setHideOtherSketches,
+    showSketches: state.showSketches, setShowSketches: state.setShowSketches,
+    showSolids: state.showSolids, setShowSolids: state.setShowSolids,
     documentName: state.documentName, setDocumentName: state.setDocumentName,
   })))
   const activePlaneLabel = activePlane ? planeIdFromPose(activePlane) : null
@@ -133,7 +136,24 @@ export function Toolbar() {
 
         <div className={styles.status}>
           {mode === 'view' && (
-            <span className={styles.hint}>New Sketch on XY for polygons and wrap channels, or click a face to engrave text</span>
+            <>
+              <label className={styles.visToggle} title="Show or hide saved sketches">
+                <input
+                  type="checkbox"
+                  checked={showSketches}
+                  onChange={(e) => setShowSketches(e.target.checked)}
+                />
+                <span>Sketches</span>
+              </label>
+              <label className={styles.visToggle} title="Show or hide extruded solids">
+                <input
+                  type="checkbox"
+                  checked={showSolids}
+                  onChange={(e) => setShowSolids(e.target.checked)}
+                />
+                <span>Solids</span>
+              </label>
+            </>
           )}
           {mode === 'sketch' && (
             <>
