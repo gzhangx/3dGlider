@@ -104,8 +104,8 @@ Place engraving-ready text outlines. `height` is in scene units (1 unit = 10 mm)
 #### `addPolygon(cx, cy, radius, sides?, rotationDeg?)`
 Add a regular polygon as closed lines. `radius` is the vertex radius. Use 12 sides for the maze base and ornament sleeve.
 
-#### `addWrap(sketchId, radius, depth, operation?)`
-Wrap an XY sketch onto a Z-axis cylinder. Sketch X is arc length, sketch Y is height. Use this to cut maze channels into a cylindrical shell.
+#### `addWrap(sketchId, radius, depth, operation?, placement?)`
+Wrap a sketch onto a cylinder. Sketch X is arc length around the axis, sketch Y is height along the axis. `placement` may set `axis` (`x` | `y` | `z` | `element`), `origin`, `offset`, and `angle`. Defaults are axis Z, origin `[0,0,0]`, offset `0`, and angle `0`. Use this to cut maze channels into a cylindrical shell.
 
 #### `addCircularPattern(sourceId, count, angle?, axis?, sourceKind?)`
 Repeat an extrude/revolve/loft/sweep around X, Y, or Z. `count` includes the original.

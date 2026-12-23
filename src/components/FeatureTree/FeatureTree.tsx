@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { useModelStore, Sketch, PlaneId, SketchPlanePose, presetPlanePose, ExtrudeFeature, RevolveFeature, RevolveAxis, PatternFeature } from '../../store/modelStore'
+import { useModelStore, Sketch, PlaneId, SketchPlanePose, presetPlanePose, ExtrudeFeature, RevolveFeature, RevolveAxis, PatternFeature, WrapAxis } from '../../store/modelStore'
 import { planeIdFromPose, planeNormalFromPose } from '../../lib/planePose'
 import { sketchElementsToShape } from '../../lib/sketchToShape'
 import { SCENE_TO_MM } from '../../lib/units'
@@ -79,6 +79,15 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
   const [wrapRadius, setWrapRadius] = useState('20.8')
   const [wrapDepth, setWrapDepth] = useState('2')
   const [wrapOperation, setWrapOperation] = useState<'add' | 'cut'>('cut')
+  const [wrapAxis, setWrapAxis] = useState<WrapAxis>('z')
+  const [wrapAxisSketchId, setWrapAxisSketchId] = useState<string | null>(null)
+  const [wrapAxisElementId, setWrapAxisElementId] = useState<string | null>(null)
+  const [pickingWrapAxis, setPickingWrapAxis] = useState(false)
+  const [wrapOriginX, setWrapOriginX] = useState('0')
+  const [wrapOriginY, setWrapOriginY] = useState('0')
+  const [wrapOriginZ, setWrapOriginZ] = useState('0')
+  const [wrapOffset, setWrapOffset] = useState('0')
+  const [wrapAngle, setWrapAngle] = useState('0')
   const [showTools, setShowTools] = useState(false)
   const [loftTargetSketchId, setLoftTargetSketchId] = useState<string>('')
   const [loftOperation, setLoftOperation] = useState<'add' | 'cut'>('add')
@@ -119,6 +128,16 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
       setPickingAxis(false)
     }
   }, [pickingAxis, selectedElementId, sketch.elements])
+
+  useEffect(() => {
+    if (!pickingWrapAxis || !selectedElementId) return
+    const host = allSketches.find((s) => s.elements.some((e) => e.id === selectedElementId && e.type === 'line'))
+    if (!host) return
+    setWrapAxis('element')
+    setWrapAxisSketchId(host.id)
+    setWrapAxisElementId(selectedElementId)
+    setPickingWrapAxis(false)
+  }, [pickingWrapAxis, selectedElementId, allSketches])
 
   // Capture axis element from viewport selection (edit form)
   useEffect(() => {
@@ -272,9 +291,24 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
   const handleWrap = () => {
     const radiusMm = parseFloat(wrapRadius)
     const depthMm = parseFloat(wrapDepth)
+    const originXMm = parseFloat(wrapOriginX)
+    const originYMm = parseFloat(wrapOriginY)
+    const originZMm = parseFloat(wrapOriginZ)
+    const offsetMm = parseFloat(wrapOffset)
+    const angleDeg = parseFloat(wrapAngle)
     if (!Number.isFinite(radiusMm) || radiusMm <= 0 || !Number.isFinite(depthMm) || depthMm <= 0) return
-    addWrap(sketch.id, radiusMm / SCENE_TO_MM, depthMm / SCENE_TO_MM, wrapOperation)
+    if (![originXMm, originYMm, originZMm, offsetMm, angleDeg].every(Number.isFinite)) return
+    if (wrapAxis === 'element' && !wrapAxisElementId) return
+    addWrap(sketch.id, radiusMm / SCENE_TO_MM, depthMm / SCENE_TO_MM, wrapOperation, {
+      axis: wrapAxis,
+      origin: [originXMm / SCENE_TO_MM, originYMm / SCENE_TO_MM, originZMm / SCENE_TO_MM],
+      offset: offsetMm / SCENE_TO_MM,
+      angle: angleDeg,
+      ...(wrapAxis === 'element' && wrapAxisElementId ? { axisElementId: wrapAxisElementId } : {}),
+      ...(wrapAxis === 'element' && wrapAxisSketchId ? { axisSketchId: wrapAxisSketchId } : {}),
+    })
     setShowWrap(false)
+    setPickingWrapAxis(false)
   }
 
   const startEditRevolve = (rev: RevolveFeature) => {
@@ -396,7 +430,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
           <button
             className={`${styles.revolveSketchBtn} ${showWrap ? styles.revolveSketchActive : ''}`}
             title="Wrap sketch onto a cylinder"
-            onClick={() => { setShowWrap((v) => !v); setShowExtrude(false); setShowRevolve(false); setShowLoft(false); setShowSweep(false); setShowShell(false) }}
+            onClick={() => { setShowWrap((v) => !v); setShowExtrude(false); setShowRevolve(false); setShowLoft(false); setShowSweep(false); setShowShell(false); setPickingWrapAxis(false) }}
           >
             ⌀
           </button>
@@ -749,7 +783,9 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
           <div className={styles.revolveRow}>
             <button className={styles.revolveIconBtn} title="Wrap feature">⌀</button>
             <span className={styles.revolveLabel}>
-              Wrap {wrap.operation} r{+(wrap.radius * SCENE_TO_MM).toFixed(2)} × {+(wrap.depth * SCENE_TO_MM).toFixed(2)} mm
+              Wrap {wrap.operation} {(wrap.axis ?? 'z') === 'element' ? 'line' : (wrap.axis ?? 'z').toUpperCase()} r{+(wrap.radius * SCENE_TO_MM).toFixed(2)} × {+(wrap.depth * SCENE_TO_MM).toFixed(2)} mm
+              {(wrap.angle ?? 0) !== 0 ? ` ${+(wrap.angle ?? 0).toFixed(1)}°` : ''}
+              {(wrap.offset ?? 0) !== 0 ? ` +${+((wrap.offset ?? 0) * SCENE_TO_MM).toFixed(2)}` : ''}
             </span>
             <button
               className={styles.deleteBtn}
@@ -1026,6 +1062,69 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
             />
             <span className={styles.unit}>mm</span>
           </div>
+          <div className={styles.axisRow}>
+            <span className={styles.axisLabel}>Axis:</span>
+            {(['x', 'y', 'z'] as WrapAxis[]).map((a) => (
+              <button
+                key={a}
+                className={`${styles.axisBtn} ${wrapAxis === a ? styles.axisBtnActive : ''}`}
+                onClick={() => { setWrapAxis(a); setWrapAxisElementId(null); setWrapAxisSketchId(null); setPickingWrapAxis(false) }}
+              >
+                {a.toUpperCase()}
+              </button>
+            ))}
+            <button
+              className={`${styles.axisBtn} ${pickingWrapAxis ? styles.axisBtnPicking : wrapAxis === 'element' ? styles.axisBtnActive : ''}`}
+              onClick={() => { selectElement(null); setPickingWrapAxis(true) }}
+              title="Click a sketch line in the viewport to use as the wrap axis"
+            >
+              {wrapAxis === 'element' && wrapAxisElementId ? '✓ line' : 'line…'}
+            </button>
+          </div>
+          {pickingWrapAxis && (
+            <div className={styles.pickAxisHint}>Click a line in the viewport</div>
+          )}
+          {wrapAxis !== 'element' && (
+            <>
+              <div className={styles.extrudeFormRow}>
+                <span className={styles.axisLabel}>Origin X:</span>
+                <input type="number" className={styles.depthInput} value={wrapOriginX} step="0.1" onChange={(e) => setWrapOriginX(e.target.value)} />
+                <span className={styles.unit}>mm</span>
+              </div>
+              <div className={styles.extrudeFormRow}>
+                <span className={styles.axisLabel}>Origin Y:</span>
+                <input type="number" className={styles.depthInput} value={wrapOriginY} step="0.1" onChange={(e) => setWrapOriginY(e.target.value)} />
+                <span className={styles.unit}>mm</span>
+              </div>
+              <div className={styles.extrudeFormRow}>
+                <span className={styles.axisLabel}>Origin Z:</span>
+                <input type="number" className={styles.depthInput} value={wrapOriginZ} step="0.1" onChange={(e) => setWrapOriginZ(e.target.value)} />
+                <span className={styles.unit}>mm</span>
+              </div>
+            </>
+          )}
+          <div className={styles.extrudeFormRow}>
+            <span className={styles.axisLabel}>Offset:</span>
+            <input
+              type="number"
+              className={styles.depthInput}
+              value={wrapOffset}
+              step={0.1}
+              onChange={(e) => setWrapOffset(e.target.value)}
+            />
+            <span className={styles.unit}>mm</span>
+          </div>
+          <div className={styles.extrudeFormRow}>
+            <span className={styles.axisLabel}>Angle:</span>
+            <input
+              type="number"
+              className={styles.depthInput}
+              value={wrapAngle}
+              step={1}
+              onChange={(e) => setWrapAngle(e.target.value)}
+            />
+            <span className={styles.unit}>°</span>
+          </div>
           <div className={styles.extrudeFormRow}>
             <select
               className={styles.opSelect}
@@ -1039,7 +1138,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
           <button className={styles.revolveBtn} onClick={handleWrap}>
             Wrap ▶
           </button>
-          <span className={styles.pickHint}>Sketch closed channels on XY. X is around the cylinder, Y is height.</span>
+          <span className={styles.pickHint}>Sketch X is around the axis, Y is along the axis. Offset moves Y=0, angle turns X=0.</span>
         </div>
       )}
 

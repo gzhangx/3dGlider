@@ -322,14 +322,23 @@ export function createScriptingAPI(store: LiveModelStore) {
    * Repeat a feature around an axis. Count includes the original instance.
    */
   /**
-   * Wrap an XY sketch onto a Z cylinder. Radius and depth are scene units.
-   * Sketch X is arc length, sketch Y is height.
+   * Wrap a sketch onto a cylinder. Radius, depth, origin, and offset are scene units.
+   * Sketch X is arc length, sketch Y is height along the axis.
+   * Axis defaults to Z, origin to [0,0,0], offset and angle to 0.
    */
   async function addWrap(
     sketchIdOrName: string = 'last',
     radius: number,
     depth: number,
     operation: 'add' | 'cut' = 'cut',
+    placement: {
+      axis?: 'x' | 'y' | 'z' | 'element'
+      axisSketchId?: string
+      axisElementId?: string
+      origin?: [number, number, number]
+      offset?: number
+      angle?: number
+    } = {},
   ): Promise<string> {
     let sketchId: string
     if (sketchIdOrName === 'last') {
@@ -341,7 +350,7 @@ export function createScriptingAPI(store: LiveModelStore) {
     const state = store.getState()
     const sketch = state.sketches.find((s: Sketch) => s.id === sketchId)
     if (!sketch) throw new Error(`Sketch not found: ${sketchIdOrName}`)
-    return state.addWrap(sketchId, radius, depth, operation)
+    return state.addWrap(sketchId, radius, depth, operation, placement)
   }
 
   async function addCircularPattern(

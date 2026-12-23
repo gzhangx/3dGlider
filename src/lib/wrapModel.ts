@@ -1,8 +1,9 @@
-import { BufferGeometry, Float32BufferAttribute, Shape, ShapeGeometry } from 'three'
+import { BufferGeometry, Euler, Float32BufferAttribute, Shape, ShapeGeometry, Vector3 } from 'three'
 import type { CrossSection } from 'manifold-3d'
-import type { Sketch, WrapFeature } from '../store/modelStore'
+import type { Sketch, SketchLine, WrapFeature } from '../store/modelStore'
 import { requireManifold } from './manifoldBoolean'
 import { sketchElementsToShape } from './sketchToShape'
+import { planeOriginFromPose } from './planePose'
 
 const WRAP_OVERCUT = 0.04
 const WRAP_CHORD = 0.015
@@ -11,9 +12,99 @@ type Point2 = { x: number; y: number }
 type Triangle2 = [Point2, Point2, Point2]
 type Contour = Array<[number, number]>
 
-function mapToCylinder(x: number, y: number, surfaceRadius: number, wrapRadius: number): [number, number, number] {
-  const theta = x / Math.max(wrapRadius, 1e-6)
-  return [surfaceRadius * Math.cos(theta), surfaceRadius * Math.sin(theta), y]
+interface WrapFrame {
+  origin: Vector3
+  axis: Vector3
+  u: Vector3
+  v: Vector3
+  offset: number
+  angleRad: number
+}
+
+function axisBasis(axis: Vector3): { u: Vector3; v: Vector3 } {
+  const dir = axis.clone().normalize()
+  if (Math.abs(dir.z) > 0.9) {
+    const u = new Vector3(1, 0, 0)
+    const v = new Vector3().crossVectors(dir, u).normalize()
+    u.crossVectors(v, dir).normalize()
+    return { u, v }
+  }
+  if (Math.abs(dir.x) > 0.9) {
+    const u = new Vector3(0, 1, 0)
+    const v = new Vector3().crossVectors(dir, u).normalize()
+    u.crossVectors(v, dir).normalize()
+    return { u, v }
+  }
+  if (Math.abs(dir.y) > 0.9) {
+    const u = new Vector3(1, 0, 0)
+    const v = new Vector3().crossVectors(dir, u).normalize()
+    u.crossVectors(v, dir).normalize()
+    return { u, v }
+  }
+  const helper = Math.abs(dir.z) < 0.9 ? new Vector3(0, 0, 1) : new Vector3(1, 0, 0)
+  const u = new Vector3().crossVectors(helper, dir).normalize()
+  const v = new Vector3().crossVectors(dir, u).normalize()
+  return { u, v }
+}
+
+function lineAxis(sketch: Sketch, elementId: string): { origin: Vector3; axis: Vector3 } | null {
+  const el = sketch.elements.find((e) => e.id === elementId && e.type === 'line') as SketchLine | undefined
+  if (!el) return null
+  const euler = new Euler(...sketch.plane.rotation, 'XYZ')
+  const planeOrigin = planeOriginFromPose(sketch.plane)
+  const toWorld = (p: { x: number; y: number }) =>
+    new Vector3(p.x, p.y, 0).applyEuler(euler).add(planeOrigin)
+  const origin = toWorld(el.start)
+  const axis = toWorld(el.end).sub(origin)
+  if (axis.length() < 1e-8) return null
+  return { origin, axis: axis.normalize() }
+}
+
+export function resolveWrapFrame(wrap: WrapFeature, sketches: Sketch[]): WrapFrame | null {
+  const axisType = wrap.axis ?? 'z'
+  let origin = new Vector3(...(wrap.origin ?? [0, 0, 0]))
+  let axis = new Vector3(0, 0, 1)
+  if (axisType === 'x') axis = new Vector3(1, 0, 0)
+  else if (axisType === 'y') axis = new Vector3(0, 1, 0)
+  else if (axisType === 'z') axis = new Vector3(0, 0, 1)
+  else {
+    const elementId = wrap.axisElementId
+    if (!elementId) return null
+    const host = wrap.axisSketchId
+      ? sketches.find((s) => s.id === wrap.axisSketchId)
+      : sketches.find((s) => s.elements.some((e) => e.id === elementId))
+    if (!host) return null
+    const line = lineAxis(host, elementId)
+    if (!line) return null
+    origin = line.origin
+    axis = line.axis
+  }
+  const { u, v } = axisBasis(axis)
+  return {
+    origin,
+    axis,
+    u,
+    v,
+    offset: wrap.offset ?? 0,
+    angleRad: ((wrap.angle ?? 0) * Math.PI) / 180,
+  }
+}
+
+function mapToCylinder(
+  x: number,
+  y: number,
+  surfaceRadius: number,
+  wrapRadius: number,
+  frame: WrapFrame,
+): [number, number, number] {
+  const theta = x / Math.max(wrapRadius, 1e-6) + frame.angleRad
+  const height = y + frame.offset
+  const radial = frame.u.clone().multiplyScalar(surfaceRadius * Math.cos(theta))
+    .add(frame.v.clone().multiplyScalar(surfaceRadius * Math.sin(theta)))
+  const point = frame.origin.clone()
+    .add(frame.axis.clone().multiplyScalar(height))
+    .add(radial)
+  return [point.x, point.y, point.z]
 }
 
 function edgeKey(a: number, b: number) {
@@ -170,6 +261,7 @@ function appendWrappedShape(
   innerR: number,
   wrapRadius: number,
   maxSpan: number,
+  frame: WrapFrame,
 ) {
   const triangles = subdivideTriangles(triangulateShape(shape), maxSpan)
   const edgeUse = new Map<string, { a: number; b: number; count: number }>()
@@ -189,12 +281,12 @@ function appendWrappedShape(
     const ia = idOf(a)
     const ib = idOf(b)
     const ic = idOf(c)
-    const outerA = mapToCylinder(a.x, a.y, outerR, wrapRadius)
-    const outerB = mapToCylinder(b.x, b.y, outerR, wrapRadius)
-    const outerC = mapToCylinder(c.x, c.y, outerR, wrapRadius)
-    const innerA = mapToCylinder(a.x, a.y, innerR, wrapRadius)
-    const innerB = mapToCylinder(b.x, b.y, innerR, wrapRadius)
-    const innerC = mapToCylinder(c.x, c.y, innerR, wrapRadius)
+    const outerA = mapToCylinder(a.x, a.y, outerR, wrapRadius, frame)
+    const outerB = mapToCylinder(b.x, b.y, outerR, wrapRadius, frame)
+    const outerC = mapToCylinder(c.x, c.y, outerR, wrapRadius, frame)
+    const innerA = mapToCylinder(a.x, a.y, innerR, wrapRadius, frame)
+    const innerB = mapToCylinder(b.x, b.y, innerR, wrapRadius, frame)
+    const innerC = mapToCylinder(c.x, c.y, innerR, wrapRadius, frame)
     positions.push(...outerA, ...outerB, ...outerC)
     positions.push(...innerA, ...innerC, ...innerB)
 
@@ -210,18 +302,19 @@ function appendWrappedShape(
     if (edge.count !== 1) continue
     const a = verts[edge.a]
     const b = verts[edge.b]
-    const outerA = mapToCylinder(a.x, a.y, outerR, wrapRadius)
-    const outerB = mapToCylinder(b.x, b.y, outerR, wrapRadius)
-    const innerA = mapToCylinder(a.x, a.y, innerR, wrapRadius)
-    const innerB = mapToCylinder(b.x, b.y, innerR, wrapRadius)
+    const outerA = mapToCylinder(a.x, a.y, outerR, wrapRadius, frame)
+    const outerB = mapToCylinder(b.x, b.y, outerR, wrapRadius, frame)
+    const innerA = mapToCylinder(a.x, a.y, innerR, wrapRadius, frame)
+    const innerB = mapToCylinder(b.x, b.y, innerR, wrapRadius, frame)
     positions.push(...outerA, ...innerA, ...outerB)
     positions.push(...outerB, ...innerA, ...innerB)
   }
 }
 
 /**
- * Wrap an XY sketch onto a Z-axis cylinder.
- * Sketch X is arc length, sketch Y is height along Z.
+ * Wrap a sketch onto a cylinder.
+ * Sketch X is arc length around the axis, sketch Y is height along the axis.
+ * Axis, origin, axial offset, and start angle default to Z through the world origin.
  */
 export function buildWrapGeometry(wrap: WrapFeature, sketches: Sketch[]): BufferGeometry | null {
   const sketch = sketches.find((s) => s.id === wrap.sketchId)
@@ -230,6 +323,8 @@ export function buildWrapGeometry(wrap: WrapFeature, sketches: Sketch[]): Buffer
   if (rawShapes.length === 0) return null
   const shapes = unionWrapShapes(rawShapes)
   if (shapes.length === 0) return null
+  const frame = resolveWrapFrame(wrap, sketches)
+  if (!frame) return null
 
   const radius = Math.abs(wrap.radius)
   const depth = Math.abs(wrap.depth)
@@ -242,7 +337,7 @@ export function buildWrapGeometry(wrap: WrapFeature, sketches: Sketch[]): Buffer
 
   const positions: number[] = []
   for (const shape of shapes) {
-    appendWrappedShape(positions, shape, outerR, innerR, radius, maxSpan)
+    appendWrappedShape(positions, shape, outerR, innerR, radius, maxSpan, frame)
   }
 
   if (positions.length < 9) return null

@@ -249,6 +249,51 @@ describe('printable modeling', () => {
     disposeSolidMeshes(carved)
   }, 20_000)
 
+  it('places a wrap from axis, origin, offset, and angle', () => {
+    const maze: Sketch = {
+      id: 'maze', plane: presetPlanePose('XY'),
+      elements: [{ type: 'rect', id: 'slot', start: { x: -0.05, y: 1.95 }, end: { x: 0.05, y: 2.05 } }],
+    }
+    const centroid = (wrap: WrapFeature) => {
+      const geo = buildWrapGeometry(wrap, [maze])
+      expect(geo).not.toBeNull()
+      const pos = geo!.getAttribute('position')
+      let x = 0, y = 0, z = 0
+      for (let i = 0; i < pos.count; i++) {
+        x += pos.getX(i)
+        y += pos.getY(i)
+        z += pos.getZ(i)
+      }
+      geo!.dispose()
+      return { x: x / pos.count, y: y / pos.count, z: z / pos.count }
+    }
+
+    const base = centroid({ id: 'w0', sketchId: 'maze', radius: 2, depth: 0.2, operation: 'cut' })
+    expect(base.x).toBeGreaterThan(1.6)
+    expect(Math.abs(base.y)).toBeLessThan(0.2)
+    expect(base.z).toBeGreaterThan(1.8)
+    expect(base.z).toBeLessThan(2.2)
+
+    const turned = centroid({ id: 'w1', sketchId: 'maze', radius: 2, depth: 0.2, operation: 'cut', angle: 90 })
+    expect(turned.y).toBeGreaterThan(1.6)
+    expect(Math.abs(turned.x)).toBeLessThan(0.2)
+
+    const raised = centroid({ id: 'w2', sketchId: 'maze', radius: 2, depth: 0.2, operation: 'cut', offset: 1 })
+    expect(raised.z).toBeGreaterThan(2.8)
+    expect(raised.z).toBeLessThan(3.2)
+
+    const alongX = centroid({ id: 'w3', sketchId: 'maze', radius: 2, depth: 0.2, operation: 'cut', axis: 'x' })
+    expect(alongX.x).toBeGreaterThan(1.8)
+    expect(alongX.x).toBeLessThan(2.2)
+    expect(alongX.y).toBeGreaterThan(1.6)
+
+    const moved = centroid({
+      id: 'w4', sketchId: 'maze', radius: 2, depth: 0.2, operation: 'cut', origin: [1, 0, 0],
+    })
+    expect(moved.x).toBeGreaterThan(2.6)
+    expect(Math.abs(moved.y)).toBeLessThan(0.2)
+  })
+
   it('exports a millimetre STL that PrusaSlicer can size correctly', () => {
     const sketch: Sketch = {
       id: 'box', plane: presetPlanePose('XY'),

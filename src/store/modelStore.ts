@@ -117,12 +117,29 @@ export interface PatternFeature {
   axis: PatternAxis
 }
 
+export type WrapAxis = 'x' | 'y' | 'z' | 'element'
+
+export interface WrapPlacement {
+  axis?: WrapAxis
+  axisSketchId?: string
+  axisElementId?: string
+  origin?: [number, number, number]
+  offset?: number
+  angle?: number
+}
+
 export interface WrapFeature {
   id: string
   sketchId: string
   radius: number
   depth: number
   operation: 'add' | 'cut'
+  axis?: WrapAxis
+  axisSketchId?: string
+  axisElementId?: string
+  origin?: [number, number, number]
+  offset?: number
+  angle?: number
   color?: string
   opacity?: number
 }
@@ -377,13 +394,28 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
       && typeof w.radius === 'number' && Number.isFinite(w.radius) && w.radius > 0
       && typeof w.depth === 'number' && Number.isFinite(w.depth) && w.depth > 0
       && (w.operation === 'add' || w.operation === 'cut'))
-    .map((w) => ({
-      id: w.id,
-      sketchId: w.sketchId,
-      radius: w.radius,
-      depth: w.depth,
-      operation: w.operation,
-    }))
+    .map((w) => {
+      const raw = w as WrapFeature
+      const axis = raw.axis === 'x' || raw.axis === 'y' || raw.axis === 'z' || raw.axis === 'element' ? raw.axis : 'z'
+      const origin = Array.isArray(raw.origin)
+        && raw.origin.length === 3
+        && raw.origin.every((n) => typeof n === 'number' && Number.isFinite(n))
+        ? raw.origin as [number, number, number]
+        : [0, 0, 0] as [number, number, number]
+      return {
+        id: raw.id,
+        sketchId: raw.sketchId,
+        radius: raw.radius,
+        depth: raw.depth,
+        operation: raw.operation,
+        axis,
+        origin,
+        offset: typeof raw.offset === 'number' && Number.isFinite(raw.offset) ? raw.offset : 0,
+        angle: typeof raw.angle === 'number' && Number.isFinite(raw.angle) ? raw.angle : 0,
+        ...(axis === 'element' && typeof raw.axisElementId === 'string' ? { axisElementId: raw.axisElementId } : {}),
+        ...(axis === 'element' && typeof raw.axisSketchId === 'string' ? { axisSketchId: raw.axisSketchId } : {}),
+      }
+    })
 
   const parameters: Parameter[] = Array.isArray(rawParameters)
     ? (rawParameters as unknown[]).filter((p): p is Parameter =>
@@ -514,7 +546,7 @@ export interface ModelState {
   deleteShell: (id: string) => void
   addPattern: (sourceId: string, sourceKind: PatternSourceKind, count: number, angle?: number, axis?: PatternAxis, id?: string) => string
   deletePattern: (id: string) => void
-  addWrap: (sketchId: string, radius: number, depth: number, operation?: 'add' | 'cut', id?: string) => string
+  addWrap: (sketchId: string, radius: number, depth: number, operation?: 'add' | 'cut', placement?: WrapPlacement, id?: string) => string
   deleteWrap: (id: string) => void
   addParameter: (name: string, value: number, id?: string) => string
   updateParameter: (id: string, name: string, value: number) => void
@@ -891,9 +923,22 @@ export const useModelStore = create<ModelState>((set, get) => ({
   deletePattern: (id) =>
     set((s) => ({ patterns: s.patterns.filter((p) => p.id !== id) })),
 
-  addWrap: (sketchId, radius, depth, operation = 'cut', id = crypto.randomUUID()) => {
+  addWrap: (sketchId, radius, depth, operation = 'cut', placement = {}, id = crypto.randomUUID()) => {
+    const axis = placement.axis ?? 'z'
     set((s) => ({
-      wraps: [...s.wraps, { id, sketchId, radius, depth, operation }],
+      wraps: [...s.wraps, {
+        id,
+        sketchId,
+        radius,
+        depth,
+        operation,
+        axis,
+        origin: placement.origin ?? [0, 0, 0],
+        offset: placement.offset ?? 0,
+        angle: placement.angle ?? 0,
+        ...(axis === 'element' && placement.axisElementId ? { axisElementId: placement.axisElementId } : {}),
+        ...(axis === 'element' && placement.axisSketchId ? { axisSketchId: placement.axisSketchId } : {}),
+      }],
     }))
     return id
   },
