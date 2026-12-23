@@ -174,6 +174,81 @@ describe('printable modeling', () => {
     disposeSolidMeshes(carved)
   }, 20_000)
 
+  it('wrap-cuts a wide channel through the middle of the chord', () => {
+    const body: Sketch = {
+      id: 'body', plane: presetPlanePose('XY'),
+      elements: [{ type: 'circle', id: 'c', center: { x: 0, y: 0 }, radius: 2.08 }],
+    }
+    const maze: Sketch = {
+      id: 'maze', plane: presetPlanePose('XY'),
+      elements: [{ type: 'rect', id: 'slot', start: { x: -1.05, y: 2 }, end: { x: 1.05, y: 2.4 } }],
+    }
+    const wrap: WrapFeature = { id: 'w', sketchId: 'maze', radius: 2.08, depth: 0.2, operation: 'cut' }
+    const carved = buildModelSolidMeshes(
+      [{ id: 'cyl', sketchId: 'body', operation: 'add', depth: 8 }],
+      [],
+      [body, maze],
+      [],
+      [],
+      [],
+      [],
+      [wrap],
+    )
+    expect(carved).toHaveLength(1)
+    const pos = carved[0].geometry.getAttribute('position')
+    let deepest = Infinity
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i)
+      const y = pos.getY(i)
+      const z = pos.getZ(i)
+      if (Math.abs(Math.atan2(y, x)) > 0.08 || z < 1.99 || z > 2.41) continue
+      deepest = Math.min(deepest, Math.hypot(x, y))
+    }
+    expect(deepest).toBeLessThan(1.92)
+    disposeSolidMeshes(carved)
+  }, 20_000)
+
+  it('wrap-cuts touching maze channels without dropping either slot', () => {
+    const body: Sketch = {
+      id: 'body', plane: presetPlanePose('XY'),
+      elements: [{ type: 'circle', id: 'c', center: { x: 0, y: 0 }, radius: 2.08 }],
+    }
+    const maze: Sketch = {
+      id: 'maze', plane: presetPlanePose('XY'),
+      elements: [
+        { type: 'rect', id: 'a', start: { x: -0.2, y: 2 }, end: { x: 0.2, y: 3 } },
+        { type: 'rect', id: 'b', start: { x: 0.2, y: 2.3 }, end: { x: 0.8, y: 2.7 } },
+      ],
+    }
+    const wrap: WrapFeature = { id: 'w', sketchId: 'maze', radius: 2.08, depth: 0.2, operation: 'cut' }
+    const carved = buildModelSolidMeshes(
+      [{ id: 'cyl', sketchId: 'body', operation: 'add', depth: 8 }],
+      [],
+      [body, maze],
+      [],
+      [],
+      [],
+      [],
+      [wrap],
+    )
+    const pos = carved[0].geometry.getAttribute('position')
+    const minRadiusInRect = (x0: number, x1: number, y0: number, y1: number) => {
+      let nearest = Infinity
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i)
+        const y = pos.getY(i)
+        const z = pos.getZ(i)
+        const sx = Math.atan2(y, x) * 2.08
+        if (sx < x0 - 0.02 || sx > x1 + 0.02 || z < y0 - 0.02 || z > y1 + 0.02) continue
+        nearest = Math.min(nearest, Math.hypot(x, y))
+      }
+      return nearest
+    }
+    expect(minRadiusInRect(-0.2, 0.2, 2, 3)).toBeLessThan(1.92)
+    expect(minRadiusInRect(0.2, 0.8, 2.3, 2.7)).toBeLessThan(1.92)
+    disposeSolidMeshes(carved)
+  }, 20_000)
+
   it('exports a millimetre STL that PrusaSlicer can size correctly', () => {
     const sketch: Sketch = {
       id: 'box', plane: presetPlanePose('XY'),
