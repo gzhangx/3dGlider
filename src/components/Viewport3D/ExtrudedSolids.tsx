@@ -1,10 +1,10 @@
 import { useMemo, useEffect, useRef, useState } from 'react'
 import { ThreeEvent } from '@react-three/fiber'
-import { Vector3, Mesh, BufferGeometry, DoubleSide } from 'three'
+import { Vector3, Mesh, BufferGeometry, DoubleSide, EdgesGeometry } from 'three'
 import { useModelStore } from '../../store/modelStore'
 import { useShallow } from 'zustand/react/shallow'
 import { planePoseFromSolidFace } from '../../lib/planePose'
-import { buildModelSolidMeshes, buildCutGeometries, buildPreviewGeometry, disposeSolidMeshes } from '../../lib/solidModel'
+import { buildModelSolidMeshes, buildCutGeometries, buildPreviewGeometry, buildFeatureHighlightGeometries, disposeSolidMeshes } from '../../lib/solidModel'
 import { initManifold, isManifoldReady } from '../../lib/manifoldBoolean'
 
 interface HoverPreview {
@@ -69,6 +69,26 @@ function CutVolumeMesh({ geo, color, opacity }: { geo: BufferGeometry; color: st
   )
 }
 
+function FeatureHighlightMesh({ geo, operation }: { geo: BufferGeometry; operation: 'add' | 'cut' }) {
+  const meshRef = useRef<Mesh>(null)
+  const edges = useMemo(() => new EdgesGeometry(geo, 18), [geo])
+  useEffect(() => {
+    if (meshRef.current) meshRef.current.geometry = geo
+  }, [geo])
+  useEffect(() => () => edges.dispose(), [edges])
+  const color = operation === 'cut' ? '#ff8844' : '#ffe866'
+  return (
+    <>
+      <mesh ref={meshRef} raycast={noopRaycast} renderOrder={1100}>
+        <meshBasicMaterial color={color} transparent opacity={0.4} side={DoubleSide} depthWrite={false} />
+      </mesh>
+      <lineSegments geometry={edges} raycast={noopRaycast} renderOrder={1101}>
+        <lineBasicMaterial color={color} />
+      </lineSegments>
+    </>
+  )
+}
+
 function PreviewMesh({ geo, operation }: { geo: BufferGeometry; operation: 'add' | 'cut' }) {
   const meshRef = useRef<Mesh>(null)
   useEffect(() => {
@@ -84,7 +104,7 @@ function PreviewMesh({ geo, operation }: { geo: BufferGeometry; operation: 'add'
 }
 
 export function ExtrudedSolids() {
-  const { extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps, editingExtrudeId, previewExtrude } = useModelStore(useShallow((state) => ({
+  const { extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps, editingExtrudeId, previewExtrude, hoveredFeatureId, showSolids } = useModelStore(useShallow((state) => ({
     extrudes: state.extrudes,
     shells: state.shells,
     sketches: state.sketches,
@@ -95,6 +115,8 @@ export function ExtrudedSolids() {
     wraps: state.wraps,
     editingExtrudeId: state.editingExtrudeId,
     previewExtrude: state.previewExtrude,
+    hoveredFeatureId: state.hoveredFeatureId,
+    showSolids: state.showSolids,
   })))
   const [hoverPreview, setHoverPreview] = useState<HoverPreview | null>(null)
   const [solidsReady, setSolidsReady] = useState(isManifoldReady)
@@ -118,6 +140,12 @@ export function ExtrudedSolids() {
   const previewGeo = useMemo(
     () => previewExtrude ? buildPreviewGeometry(previewExtrude, sketches) : null,
     [previewExtrude, sketches],
+  )
+  const highlightGeos = useMemo(
+    () => hoveredFeatureId
+      ? buildFeatureHighlightGeometries(hoveredFeatureId, sketches, extrudes, revolves, lofts, sweeps, shells, patterns, wraps)
+      : [],
+    [hoveredFeatureId, sketches, extrudes, revolves, lofts, sweeps, shells, patterns, wraps],
   )
 
   const handleHover = (point: Vector3, normal: Vector3) => {
@@ -143,9 +171,13 @@ export function ExtrudedSolids() {
     return () => { previewGeo?.dispose() }
   }, [previewGeo])
 
+  useEffect(() => {
+    return () => highlightGeos.forEach((item) => item.geometry.dispose())
+  }, [highlightGeos])
+
   return (
     <>
-      {solids.map((mesh) => {
+      {showSolids && solids.map((mesh) => {
         const ext = extrudesById.get(mesh.userData.featureId)
         return (
           <SolidMesh
@@ -173,6 +205,9 @@ export function ExtrudedSolids() {
       {previewGeo && previewExtrude && (
         <PreviewMesh geo={previewGeo} operation={previewExtrude.operation} />
       )}
+      {highlightGeos.map((item, index) => (
+        <FeatureHighlightMesh key={`${hoveredFeatureId}-${index}`} geo={item.geometry} operation={item.operation} />
+      ))}
       {hoverPreview && (
         <mesh position={hoverPreview.position} rotation={hoverPreview.rotation} raycast={noopRaycast} renderOrder={1000}>
           <planeGeometry args={[2.5, 2.5]} />

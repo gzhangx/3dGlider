@@ -167,6 +167,12 @@
   opacity: 0.45;
 }
 
+.sketchRow:hover,
+.extrudeRow:hover,
+.revolveRow:hover {
+  border-color: #ffe866;
+}
+
 .sketchIcon { font-size: 13px; }
 
 .sketchIconBtn {

@@ -61,7 +61,7 @@ function PreviewPlane({ plane }: { plane: SketchPlanePose }) {
 }
 
 export function Scene() {
-  const { activePlane, mode, activeTool, isDraggingPoint, sketchViewResetCounter, hideOtherSketches, showSketches, showSolids, previewPlane } = useModelStore(useShallow((state) => ({
+  const { activePlane, mode, activeTool, isDraggingPoint, sketchViewResetCounter, hideOtherSketches, showSketches, showSolids, previewPlane, hoveredFeatureId, sketches } = useModelStore(useShallow((state) => ({
     activePlane: state.activePlane,
     mode: state.mode,
     activeTool: state.activeTool,
@@ -71,7 +71,10 @@ export function Scene() {
     showSketches: state.showSketches,
     showSolids: state.showSolids,
     previewPlane: state.previewPlane,
+    hoveredFeatureId: state.hoveredFeatureId,
+    sketches: state.sketches,
   })))
+  const hoveredSolidFeature = !!hoveredFeatureId && !sketches.some((sketch) => sketch.id === hoveredFeatureId)
   const { camera } = useThree()
   const controlsRef = useRef<CameraControls>(null)
   const initialViewSet = useRef(false)
@@ -157,8 +160,8 @@ export function Scene() {
         </>
       )}
 
-      {showSolids && !(mode === 'sketch' && hideOtherSketches) && <ExtrudedSolids />}
-      {showSketches && !(mode === 'sketch' && hideOtherSketches) && <CommittedSketches />}
+      {(showSolids || hoveredSolidFeature) && !(mode === 'sketch' && hideOtherSketches) && <ExtrudedSolids />}
+      {(showSketches || !!hoveredFeatureId) && !(mode === 'sketch' && hideOtherSketches) && <CommittedSketches />}
 
       {mode === 'sketch' && <SketchPlane />}
 

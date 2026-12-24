@@ -19,7 +19,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
     addLoft, deleteLoft, addSweep, deleteSweep, addShell, deleteShell,
     addPattern, deletePattern, addWrap, deleteWrap, setWrapVisible, wraps,
     setSketchAppearance, setSketchName, setSketchVisible, setExtrudeAppearance, setExtrudeVisible, setEditingExtrudeId, setPreviewExtrude,
-    selectedElementId, selectElement, parameters,
+    selectedElementId, selectElement, parameters, setHoveredFeatureId,
   } = useModelStore(useShallow((state) => ({
     sketches: state.sketches, extrudes: state.extrudes, revolves: state.revolves,
     lofts: state.lofts, sweeps: state.sweeps, shells: state.shells, patterns: state.patterns,
@@ -37,7 +37,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
     setExtrudeAppearance: state.setExtrudeAppearance, setExtrudeVisible: state.setExtrudeVisible,
     setEditingExtrudeId: state.setEditingExtrudeId, setPreviewExtrude: state.setPreviewExtrude,
     selectedElementId: state.selectedElementId, selectElement: state.selectElement,
-    parameters: state.parameters,
+    parameters: state.parameters, setHoveredFeatureId: state.setHoveredFeatureId,
   })))
 
   // ── create-new-extrude form state ────────────────────────────────────────
@@ -349,10 +349,14 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
 
   const sketchColor = sketch.color ?? '#ffdd44'
   const sketchOpacity = sketch.opacity ?? 1
+  const hoverBind = (id: string) => ({
+    onMouseEnter: () => setHoveredFeatureId(id),
+    onMouseLeave: () => setHoveredFeatureId(null),
+  })
 
   return (
     <div className={styles.sketchGroup}>
-      <div className={`${styles.sketchRow} ${sketch.visible === false ? styles.hiddenRow : ''}`}>
+      <div className={`${styles.sketchRow} ${sketch.visible === false ? styles.hiddenRow : ''}`} {...hoverBind(sketch.id)}>
         <label className={styles.visCheck} title={sketch.visible === false ? 'Show sketch' : 'Hide sketch'}>
           <input
             type="checkbox"
@@ -482,7 +486,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
         const extOpacity = ext.opacity ?? defOpacity
         return (
           <div key={ext.id} className={styles.sketchGroup}>
-            <div className={`${styles.extrudeRow} ${ext.visible === false ? styles.hiddenRow : ''}`}>
+            <div className={`${styles.extrudeRow} ${ext.visible === false ? styles.hiddenRow : ''}`} {...hoverBind(ext.id)}>
               <label className={styles.visCheck} title={ext.visible === false ? 'Show extrude' : 'Hide extrude'}>
                 <input
                   type="checkbox"
@@ -576,7 +580,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
             )}
 
             {patterns.filter((p) => p.sourceId === ext.id).map((p: PatternFeature) => (
-              <div key={p.id} className={styles.extrudeRow}>
+              <div key={p.id} className={styles.extrudeRow} {...hoverBind(p.id)}>
                 <span className={styles.extrudeLabel}>Pattern ×{p.count} / {p.angle}°</span>
                 <button className={styles.deleteBtn} title="Delete pattern" onClick={() => deletePattern(p.id)}>✕</button>
               </div>
@@ -646,7 +650,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
         const revOpacity = rev.opacity ?? 0.82
         return (
           <div key={rev.id} className={styles.sketchGroup}>
-            <div className={styles.revolveRow}>
+            <div className={styles.revolveRow} {...hoverBind(rev.id)}>
               <button
                 className={`${styles.revolveIconBtn} ${editingRevolveId === rev.id ? styles.revolveIconActive : ''}`}
                 title="Edit revolve"
@@ -755,7 +759,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
       {/* ── Loft rows ── */}
       {existingLofts.map((loft) => (
         <div key={loft.id} className={styles.sketchGroup}>
-          <div className={styles.revolveRow}>
+          <div className={styles.revolveRow} {...hoverBind(loft.id)}>
             <button className={styles.revolveIconBtn} title="Loft feature">⇅</button>
             <span className={styles.revolveLabel}>
               Loft {sketchLabelById(loft.sketchId1)} → {sketchLabelById(loft.sketchId2)}
@@ -775,7 +779,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
       {/* ── Sweep rows ── */}
       {existingSweeps.map((sw) => (
         <div key={sw.id} className={styles.sketchGroup}>
-          <div className={styles.revolveRow}>
+          <div className={styles.revolveRow} {...hoverBind(sw.id)}>
             <button className={styles.revolveIconBtn} title="Sweep feature">↝</button>
             <span className={styles.revolveLabel}>
               Sweep profile {sketchLabelById(sw.profileSketchId)} along {sketchLabelById(sw.pathSketchId)}
@@ -795,7 +799,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
       {/* ── Wrap rows ── */}
       {existingWraps.map((wrap) => (
         <div key={wrap.id} className={styles.sketchGroup}>
-          <div className={`${styles.revolveRow} ${wrap.visible === false ? styles.hiddenRow : ''}`}>
+          <div className={`${styles.revolveRow} ${wrap.visible === false ? styles.hiddenRow : ''}`} {...hoverBind(wrap.id)}>
             <label className={styles.visCheck} title={wrap.visible === false ? 'Show wrap' : 'Hide wrap'}>
               <input
                 type="checkbox"
@@ -823,7 +827,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
       {/* ── Shell rows ── */}
       {existingShells.map((sh) => (
         <div key={sh.id} className={styles.sketchGroup}>
-          <div className={styles.revolveRow}>
+          <div className={styles.revolveRow} {...hoverBind(sh.id)}>
             <button className={styles.revolveIconBtn} title="Shell feature">◍</button>
             <span className={styles.revolveLabel}>
               Shell {sketchLabelById(sh.sketchId)}

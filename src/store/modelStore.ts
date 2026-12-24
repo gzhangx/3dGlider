@@ -476,6 +476,7 @@ export interface ModelState {
   hideOtherSketches: boolean
   showSketches: boolean
   showSolids: boolean
+  hoveredFeatureId: string | null
   editingSketchId: string | null
   editingExtrudeId: string | null
   previewExtrude: ExtrudeFeature | null
@@ -512,6 +513,7 @@ export interface ModelState {
   setHideOtherSketches: (v: boolean) => void
   setShowSketches: (v: boolean) => void
   setShowSolids: (v: boolean) => void
+  setHoveredFeatureId: (id: string | null) => void
   setShowElementNames: (v: boolean) => void
   setDocumentName: (name: string) => void
   setSolverDebugEnabled: (v: boolean) => void
@@ -605,6 +607,7 @@ export const useModelStore = create<ModelState>((set, get) => ({
   hideOtherSketches: true,
   showSketches: true,
   showSolids: true,
+  hoveredFeatureId: null,
   editingSketchId: null,
   editingExtrudeId: null,
   previewExtrude: null,
@@ -702,6 +705,7 @@ export const useModelStore = create<ModelState>((set, get) => ({
   setHideOtherSketches: (hideOtherSketches) => set({ hideOtherSketches }),
   setShowSketches: (showSketches) => set({ showSketches }),
   setShowSolids: (showSolids) => set({ showSolids }),
+  setHoveredFeatureId: (hoveredFeatureId) => set({ hoveredFeatureId }),
   setShowElementNames: (showElementNames) => set({ showElementNames }),
   setDocumentName: (documentName) => set({ documentName }),
   setSolverDebugEnabled: (solverDebugEnabled) => {
@@ -1137,6 +1141,7 @@ export const useModelStore = create<ModelState>((set, get) => ({
       mode: 'view',
       activePlane: null,
       hoveredPlane: null,
+      hoveredFeatureId: null,
       newSketchArmed: false,
       activeTool: 'select',
       constructionMode: false,

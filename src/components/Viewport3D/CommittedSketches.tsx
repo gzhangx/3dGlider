@@ -13,12 +13,14 @@ function SketchEl({
   worldPerPixel,
   sketchColor,
   sketchOpacity,
+  treeHovered,
 }: {
   el: SketchElement
   plane: SketchPlanePose
   worldPerPixel: number
   sketchColor: string
   sketchOpacity: number
+  treeHovered: boolean
 }) {
   const { mode, activeTool, newSketchArmed, selectedElementId, selectElement } = useModelStore(useShallow((state) => ({
     mode: state.mode,
@@ -34,8 +36,9 @@ function SketchEl({
   const isSelected = selectedElementId === el.id
   const selectable = (mode === 'view' || activeTool === 'select') && !newSketchArmed
   const baseColor = isConstruction ? '#4488aa' : sketchColor
-  const color = isSelected ? '#ff8844' : hovered ? '#ffe888' : baseColor
-  const width = isSelected || hovered ? 3 : 2
+  const emphasized = treeHovered || hovered
+  const color = isSelected ? '#ff8844' : emphasized ? '#ffe888' : baseColor
+  const width = isSelected || emphasized ? 3 : 2
   const dashProps = isConstruction ? { dashed: true, dashSize: 0.18, gapSize: 0.12 } : {}
 
   // Re-apply opacity after every render — drei may reset material when color changes
@@ -66,25 +69,83 @@ function SketchEl({
   return null
 }
 
-function SavedSketch({ sketch }: { sketch: Sketch }) {
+function SavedSketch({ sketch, treeHovered }: { sketch: Sketch; treeHovered: boolean }) {
   const color = sketch.color ?? '#ffdd44'
   const opacity = sketch.opacity ?? 1
   const worldPerPixel = useWorldPerPixel(planeOriginFromPose(sketch.plane))
   return (
     <>
       {sketch.elements.map((el) => (
-        <SketchEl key={el.id} el={el} plane={sketch.plane} worldPerPixel={worldPerPixel} sketchColor={color} sketchOpacity={opacity} />
+        <SketchEl key={el.id} el={el} plane={sketch.plane} worldPerPixel={worldPerPixel} sketchColor={color} sketchOpacity={opacity} treeHovered={treeHovered} />
       ))}
     </>
   )
 }
 
+function relatedSketchIds(
+  featureId: string | null,
+  sketches: Sketch[],
+  extrudes: { id: string; sketchId: string }[],
+  revolves: { id: string; sketchId: string }[],
+  lofts: { id: string; sketchId1: string; sketchId2: string }[],
+  sweeps: { id: string; profileSketchId: string; pathSketchId: string }[],
+  shells: { id: string; sketchId: string }[],
+  patterns: { id: string; sourceId: string; sourceKind: string }[],
+  wraps: { id: string; sketchId: string }[],
+): Set<string> {
+  const ids = new Set<string>()
+  if (!featureId) return ids
+  if (sketches.some((s) => s.id === featureId)) {
+    ids.add(featureId)
+    return ids
+  }
+  const ext = extrudes.find((e) => e.id === featureId)
+  if (ext) { ids.add(ext.sketchId); return ids }
+  const rev = revolves.find((r) => r.id === featureId)
+  if (rev) { ids.add(rev.sketchId); return ids }
+  const loft = lofts.find((l) => l.id === featureId)
+  if (loft) { ids.add(loft.sketchId1); ids.add(loft.sketchId2); return ids }
+  const sweep = sweeps.find((s) => s.id === featureId)
+  if (sweep) { ids.add(sweep.profileSketchId); ids.add(sweep.pathSketchId); return ids }
+  const shell = shells.find((s) => s.id === featureId)
+  if (shell) { ids.add(shell.sketchId); return ids }
+  const wrap = wraps.find((w) => w.id === featureId)
+  if (wrap) { ids.add(wrap.sketchId); return ids }
+  const pattern = patterns.find((p) => p.id === featureId)
+  if (!pattern) return ids
+  if (pattern.sourceKind === 'extrude') {
+    const source = extrudes.find((e) => e.id === pattern.sourceId)
+    if (source) ids.add(source.sketchId)
+  } else if (pattern.sourceKind === 'revolve') {
+    const source = revolves.find((r) => r.id === pattern.sourceId)
+    if (source) ids.add(source.sketchId)
+  } else if (pattern.sourceKind === 'loft') {
+    const source = lofts.find((l) => l.id === pattern.sourceId)
+    if (source) { ids.add(source.sketchId1); ids.add(source.sketchId2) }
+  } else {
+    const source = sweeps.find((s) => s.id === pattern.sourceId)
+    if (source) { ids.add(source.profileSketchId); ids.add(source.pathSketchId) }
+  }
+  return ids
+}
+
 export function CommittedSketches() {
-  const sketches = useModelStore((state) => state.sketches)
+  const { sketches, extrudes, revolves, lofts, sweeps, shells, patterns, wraps, hoveredFeatureId } = useModelStore(useShallow((state) => ({
+    sketches: state.sketches,
+    extrudes: state.extrudes,
+    revolves: state.revolves,
+    lofts: state.lofts,
+    sweeps: state.sweeps,
+    shells: state.shells,
+    patterns: state.patterns,
+    wraps: state.wraps,
+    hoveredFeatureId: state.hoveredFeatureId,
+  })))
+  const hoveredSketchIds = relatedSketchIds(hoveredFeatureId, sketches, extrudes, revolves, lofts, sweeps, shells, patterns, wraps)
   return (
     <>
-      {sketches.filter((s) => s.visible !== false).map((s) => (
-        <SavedSketch key={s.id} sketch={s} />
+      {sketches.filter((s) => s.visible !== false || hoveredSketchIds.has(s.id)).map((s) => (
+        <SavedSketch key={s.id} sketch={s} treeHovered={hoveredSketchIds.has(s.id)} />
       ))}
     </>
   )

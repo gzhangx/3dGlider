@@ -473,6 +473,127 @@ export function buildCutGeometries(extrudes: ExtrudeFeature[], sketches: Sketch[
     })
 }
 
+export interface FeatureHighlightGeometry {
+  geometry: BufferGeometry
+  operation: 'add' | 'cut'
+}
+
+function rotateHighlightGeometry(geometry: BufferGeometry, axis: 'x' | 'y' | 'z', angleRad: number): BufferGeometry {
+  const rotated = geometry.clone()
+  if (axis === 'x') rotated.rotateX(angleRad)
+  else if (axis === 'y') rotated.rotateY(angleRad)
+  else rotated.rotateZ(angleRad)
+  return rotated
+}
+
+function patternSourceHighlight(
+  pattern: PatternFeature,
+  sketches: Sketch[],
+  extrudes: ExtrudeFeature[],
+  revolves: RevolveFeature[],
+  lofts: LoftFeature[],
+  sweeps: SweepFeature[],
+): FeatureHighlightGeometry | null {
+  if (pattern.sourceKind === 'extrude') {
+    const ext = extrudes.find((e) => e.id === pattern.sourceId)
+    const geometry = ext ? buildPreviewGeometry(ext, sketches) : null
+    return geometry && ext ? { geometry, operation: ext.operation } : null
+  }
+  if (pattern.sourceKind === 'revolve') {
+    const rev = revolves.find((r) => r.id === pattern.sourceId)
+    const geometry = rev ? buildRevolveGeometry(rev, sketches) : null
+    return geometry && rev ? { geometry, operation: rev.operation === 'cut' ? 'cut' : 'add' } : null
+  }
+  if (pattern.sourceKind === 'loft') {
+    const loft = lofts.find((l) => l.id === pattern.sourceId)
+    const geometry = loft ? buildLoftGeometry(loft, sketches) : null
+    return geometry && loft ? { geometry, operation: loft.operation } : null
+  }
+  const sweep = sweeps.find((s) => s.id === pattern.sourceId)
+  const geometry = sweep ? buildSweepGeometry(sweep, sketches) : null
+  return geometry && sweep ? { geometry, operation: sweep.operation } : null
+}
+
+function shellHighlightGeometry(
+  shell: ShellFeature,
+  extrudes: ExtrudeFeature[],
+  sketches: Sketch[],
+): BufferGeometry | null {
+  const source = [...extrudes].reverse().find((ext) => ext.sketchId === shell.sketchId && ext.operation === 'add')
+  const sketch = sketches.find((item) => item.id === shell.sketchId)
+  if (!source || !sketch || shell.thickness <= 0 || shell.thickness >= Math.abs(source.depth)) return null
+  const directionSign = source.symmetric || source.depth > 0 ? 1 : -1
+  return featureGeometry(source, sketch, {
+    profileInset: shell.thickness,
+    axialShift: directionSign * shell.thickness,
+  })
+}
+
+/** Overlay geometry for a feature-tree hover, independent of the combined CSG mesh. */
+export function buildFeatureHighlightGeometries(
+  featureId: string,
+  sketches: Sketch[],
+  extrudes: ExtrudeFeature[],
+  revolves: RevolveFeature[] = [],
+  lofts: LoftFeature[] = [],
+  sweeps: SweepFeature[] = [],
+  shells: ShellFeature[] = [],
+  patterns: PatternFeature[] = [],
+  wraps: WrapFeature[] = [],
+): FeatureHighlightGeometry[] {
+  const ext = extrudes.find((e) => e.id === featureId)
+  if (ext) {
+    const geometry = buildPreviewGeometry(ext, sketches)
+    return geometry ? [{ geometry, operation: ext.operation }] : []
+  }
+
+  const rev = revolves.find((r) => r.id === featureId)
+  if (rev) {
+    const geometry = buildRevolveGeometry(rev, sketches)
+    return geometry ? [{ geometry, operation: rev.operation === 'cut' ? 'cut' : 'add' }] : []
+  }
+
+  const loft = lofts.find((l) => l.id === featureId)
+  if (loft) {
+    const geometry = buildLoftGeometry(loft, sketches)
+    return geometry ? [{ geometry, operation: loft.operation }] : []
+  }
+
+  const sweep = sweeps.find((s) => s.id === featureId)
+  if (sweep) {
+    const geometry = buildSweepGeometry(sweep, sketches)
+    return geometry ? [{ geometry, operation: sweep.operation }] : []
+  }
+
+  const wrap = wraps.find((w) => w.id === featureId)
+  if (wrap) {
+    const geometry = buildWrapGeometry(wrap, sketches)
+    return geometry ? [{ geometry, operation: wrap.operation }] : []
+  }
+
+  const shell = shells.find((s) => s.id === featureId)
+  if (shell) {
+    const geometry = shellHighlightGeometry(shell, extrudes, sketches)
+    return geometry ? [{ geometry, operation: 'cut' }] : []
+  }
+
+  const pattern = patterns.find((p) => p.id === featureId)
+  if (!pattern) return []
+  const source = patternSourceHighlight(pattern, sketches, extrudes, revolves, lofts, sweeps)
+  if (!source) return []
+  const count = Math.max(2, Math.round(pattern.count))
+  const step = ((pattern.angle || 360) / count) * Math.PI / 180
+  const highlights: FeatureHighlightGeometry[] = []
+  for (let i = 1; i < count; i++) {
+    highlights.push({
+      geometry: rotateHighlightGeometry(source.geometry, pattern.axis, step * i),
+      operation: source.operation,
+    })
+  }
+  source.geometry.dispose()
+  return highlights
+}
+
 export function disposeSolidMeshes(meshes: Mesh[]) {
   for (const mesh of meshes) {
     mesh.geometry.dispose()
