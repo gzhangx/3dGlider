@@ -17,8 +17,8 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
     addExtrude, updateExtrude, deleteExtrude, editSketch,
     addRevolve, updateRevolve, deleteRevolve, setRevolveAppearance,
     addLoft, deleteLoft, addSweep, deleteSweep, addShell, deleteShell,
-    addPattern, deletePattern, addWrap, deleteWrap, wraps,
-    setSketchAppearance, setSketchName, setExtrudeAppearance, setEditingExtrudeId, setPreviewExtrude,
+    addPattern, deletePattern, addWrap, deleteWrap, setWrapVisible, wraps,
+    setSketchAppearance, setSketchName, setSketchVisible, setExtrudeAppearance, setExtrudeVisible, setEditingExtrudeId, setPreviewExtrude,
     selectedElementId, selectElement, parameters,
   } = useModelStore(useShallow((state) => ({
     sketches: state.sketches, extrudes: state.extrudes, revolves: state.revolves,
@@ -31,9 +31,10 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
     addSweep: state.addSweep, deleteSweep: state.deleteSweep,
     addShell: state.addShell, deleteShell: state.deleteShell,
     addPattern: state.addPattern, deletePattern: state.deletePattern,
-    addWrap: state.addWrap, deleteWrap: state.deleteWrap, wraps: state.wraps,
+    addWrap: state.addWrap, deleteWrap: state.deleteWrap, setWrapVisible: state.setWrapVisible, wraps: state.wraps,
     setSketchAppearance: state.setSketchAppearance, setSketchName: state.setSketchName,
-    setExtrudeAppearance: state.setExtrudeAppearance,
+    setSketchVisible: state.setSketchVisible,
+    setExtrudeAppearance: state.setExtrudeAppearance, setExtrudeVisible: state.setExtrudeVisible,
     setEditingExtrudeId: state.setEditingExtrudeId, setPreviewExtrude: state.setPreviewExtrude,
     selectedElementId: state.selectedElementId, selectElement: state.selectElement,
     parameters: state.parameters,
@@ -351,7 +352,14 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
 
   return (
     <div className={styles.sketchGroup}>
-      <div className={styles.sketchRow}>
+      <div className={`${styles.sketchRow} ${sketch.visible === false ? styles.hiddenRow : ''}`}>
+        <label className={styles.visCheck} title={sketch.visible === false ? 'Show sketch' : 'Hide sketch'}>
+          <input
+            type="checkbox"
+            checked={sketch.visible !== false}
+            onChange={(e) => setSketchVisible(sketch.id, e.target.checked)}
+          />
+        </label>
         <button
           className={`${styles.revolveSketchBtn} ${showTools ? styles.revolveSketchActive : ''}`}
           title={showTools ? 'Hide sketch tools' : 'Show sketch tools'}
@@ -474,7 +482,14 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
         const extOpacity = ext.opacity ?? defOpacity
         return (
           <div key={ext.id} className={styles.sketchGroup}>
-            <div className={styles.extrudeRow}>
+            <div className={`${styles.extrudeRow} ${ext.visible === false ? styles.hiddenRow : ''}`}>
+              <label className={styles.visCheck} title={ext.visible === false ? 'Show extrude' : 'Hide extrude'}>
+                <input
+                  type="checkbox"
+                  checked={ext.visible !== false}
+                  onChange={(e) => setExtrudeVisible(ext.id, e.target.checked)}
+                />
+              </label>
               <button
                 className={`${styles.extrudeIconBtn} ${editingId === ext.id ? styles.extrudeIconActive : ''}`}
                 title="Edit extrude"
@@ -780,7 +795,14 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
       {/* ── Wrap rows ── */}
       {existingWraps.map((wrap) => (
         <div key={wrap.id} className={styles.sketchGroup}>
-          <div className={styles.revolveRow}>
+          <div className={`${styles.revolveRow} ${wrap.visible === false ? styles.hiddenRow : ''}`}>
+            <label className={styles.visCheck} title={wrap.visible === false ? 'Show wrap' : 'Hide wrap'}>
+              <input
+                type="checkbox"
+                checked={wrap.visible !== false}
+                onChange={(e) => setWrapVisible(wrap.id, e.target.checked)}
+              />
+            </label>
             <button className={styles.revolveIconBtn} title="Wrap feature">⌀</button>
             <span className={styles.revolveLabel}>
               Wrap {wrap.operation} {(wrap.axis ?? 'z') === 'element' ? 'line' : (wrap.axis ?? 'z').toUpperCase()} r{+(wrap.radius * SCENE_TO_MM).toFixed(2)} × {+(wrap.depth * SCENE_TO_MM).toFixed(2)} mm

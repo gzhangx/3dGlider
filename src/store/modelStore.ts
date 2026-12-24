@@ -76,6 +76,7 @@ export interface Sketch {
   name?: string
   color?: string
   opacity?: number
+  visible?: boolean
 }
 
 // â”€â”€ Named parameters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -90,6 +91,7 @@ export interface ExtrudeFeature {
   symmetric?: boolean  // extrude depth/2 on each side of the sketch plane
   color?: string
   opacity?: number
+  visible?: boolean
 }
 
 export type RevolveAxis = 'x' | 'y' | 'z' | 'element'
@@ -142,6 +144,7 @@ export interface WrapFeature {
   angle?: number
   color?: string
   opacity?: number
+  visible?: boolean
 }
 
 export interface LoftFeature {
@@ -244,6 +247,7 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
         ...(typeof r.name === 'string' ? { name: r.name } : {}),
         ...(typeof r.color === 'string' ? { color: r.color } : {}),
         ...(typeof r.opacity === 'number' && Number.isFinite(r.opacity) ? { opacity: r.opacity } : {}),
+        ...(r.visible === false ? { visible: false } : {}),
       }
     })
 
@@ -269,6 +273,7 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
         ...(rawE.symmetric === true ? { symmetric: true } : {}),
         ...(typeof rawE.color === 'string' ? { color: rawE.color } : {}),
         ...(typeof rawE.opacity === 'number' && Number.isFinite(rawE.opacity) ? { opacity: rawE.opacity } : {}),
+        ...(rawE.visible === false ? { visible: false } : {}),
       }
     })
 
@@ -414,6 +419,7 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
         angle: typeof raw.angle === 'number' && Number.isFinite(raw.angle) ? raw.angle : 0,
         ...(axis === 'element' && typeof raw.axisElementId === 'string' ? { axisElementId: raw.axisElementId } : {}),
         ...(axis === 'element' && typeof raw.axisSketchId === 'string' ? { axisSketchId: raw.axisSketchId } : {}),
+        ...(raw.visible === false ? { visible: false } : {}),
       }
     })
 
@@ -531,7 +537,9 @@ export interface ModelState {
   deleteExtrude: (id: string) => void
   setSketchAppearance: (id: string, color: string, opacity: number) => void
   setSketchName: (id: string, name: string) => void
+  setSketchVisible: (id: string, visible: boolean) => void
   setExtrudeAppearance: (id: string, color: string, opacity: number) => void
+  setExtrudeVisible: (id: string, visible: boolean) => void
   setEditingExtrudeId: (id: string | null) => void
   setPreviewExtrude: (preview: ExtrudeFeature | null) => void
   addRevolve: (sketchId: string, axisType: RevolveAxis, angle: number, axisElementId?: string, id?: string, operation?: 'add' | 'cut') => string
@@ -548,6 +556,7 @@ export interface ModelState {
   deletePattern: (id: string) => void
   addWrap: (sketchId: string, radius: number, depth: number, operation?: 'add' | 'cut', placement?: WrapPlacement, id?: string) => string
   deleteWrap: (id: string) => void
+  setWrapVisible: (id: string, visible: boolean) => void
   addParameter: (name: string, value: number, id?: string) => string
   updateParameter: (id: string, name: string, value: number) => void
   deleteParameter: (id: string) => void
@@ -828,8 +837,14 @@ export const useModelStore = create<ModelState>((set, get) => ({
   setSketchName: (id, name) =>
     set((s) => ({ sketches: s.sketches.map((sk) => sk.id === id ? { ...sk, name } : sk) })),
 
+  setSketchVisible: (id, visible) =>
+    set((s) => ({ sketches: s.sketches.map((sk) => sk.id === id ? { ...sk, visible } : sk) })),
+
   setExtrudeAppearance: (id, color, opacity) =>
     set((s) => ({ extrudes: s.extrudes.map((e) => e.id === id ? { ...e, color, opacity } : e) })),
+
+  setExtrudeVisible: (id, visible) =>
+    set((s) => ({ extrudes: s.extrudes.map((e) => e.id === id ? { ...e, visible } : e) })),
 
   setEditingExtrudeId: (editingExtrudeId) => set({ editingExtrudeId }),
 
@@ -945,6 +960,9 @@ export const useModelStore = create<ModelState>((set, get) => ({
 
   deleteWrap: (id) =>
     set((s) => ({ wraps: s.wraps.filter((w) => w.id !== id) })),
+
+  setWrapVisible: (id, visible) =>
+    set((s) => ({ wraps: s.wraps.map((w) => w.id === id ? { ...w, visible } : w) })),
 
   addParameter: (name, value, id = crypto.randomUUID()) => {
     set((s) => ({ parameters: [...s.parameters, { id, name, value }] }))

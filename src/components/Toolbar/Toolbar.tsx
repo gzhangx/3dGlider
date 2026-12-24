@@ -52,7 +52,14 @@ export function Toolbar() {
     if (mode === 'sketch' && activePlane && sketchElements && sketchElements.length > 0) {
       const id = editingSketchId ?? crypto.randomUUID()
       const constraints = sketchConstraints && sketchConstraints.length > 0 ? sketchConstraints : undefined
-      const current = { id, plane: activePlane, elements: sketchElements, ...(constraints ? { constraints } : {}) }
+      const existing = editingSketchId ? exportSketches.find((s) => s.id === editingSketchId) : undefined
+      const current = {
+        ...(existing ?? {}),
+        id,
+        plane: activePlane,
+        elements: sketchElements,
+        ...(constraints ? { constraints } : {}),
+      }
       if (editingSketchId) {
         const idx = exportSketches.findIndex((s) => s.id === editingSketchId)
         if (idx >= 0) exportSketches[idx] = current

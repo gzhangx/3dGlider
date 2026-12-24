@@ -83,7 +83,7 @@ export function CommittedSketches() {
   const sketches = useModelStore((state) => state.sketches)
   return (
     <>
-      {sketches.map((s) => (
+      {sketches.filter((s) => s.visible !== false).map((s) => (
         <SavedSketch key={s.id} sketch={s} />
       ))}
     </>

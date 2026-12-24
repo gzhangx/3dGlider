@@ -151,6 +151,22 @@
   border: 1px solid #2a2a50;
 }
 
+.visCheck {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  cursor: pointer;
+}
+
+.visCheck input {
+  margin: 0;
+  cursor: pointer;
+}
+
+.hiddenRow {
+  opacity: 0.45;
+}
+
 .sketchIcon { font-size: 13px; }
 
 .sketchIconBtn {

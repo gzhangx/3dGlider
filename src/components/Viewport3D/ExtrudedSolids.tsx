@@ -107,12 +107,14 @@ export function ExtrudedSolids() {
     return () => { cancelled = true }
   }, [])
 
+  const visibleExtrudes = useMemo(() => extrudes.filter((e) => e.visible !== false), [extrudes])
+  const visibleWraps = useMemo(() => wraps.filter((w) => w.visible !== false), [wraps])
   const extrudesById = useMemo(() => new Map(extrudes.map((e) => [e.id, e])), [extrudes])
   const solids = useMemo(
-    () => solidsReady ? buildModelSolidMeshes(extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps) : [],
-    [solidsReady, extrudes, shells, sketches, revolves, lofts, sweeps, patterns, wraps],
+    () => solidsReady ? buildModelSolidMeshes(visibleExtrudes, shells, sketches, revolves, lofts, sweeps, patterns, visibleWraps) : [],
+    [solidsReady, visibleExtrudes, shells, sketches, revolves, lofts, sweeps, patterns, visibleWraps],
   )
-  const cutGeos = useMemo(() => buildCutGeometries(extrudes, sketches), [extrudes, sketches])
+  const cutGeos = useMemo(() => buildCutGeometries(visibleExtrudes, sketches), [visibleExtrudes, sketches])
   const previewGeo = useMemo(
     () => previewExtrude ? buildPreviewGeometry(previewExtrude, sketches) : null,
     [previewExtrude, sketches],
