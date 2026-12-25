@@ -1,4 +1,4 @@
-import {cp as copy, rm as remove, readdir, mkdir, access, readFile, writeFile} from 'fs/promises';
+import {cp as copy, rm as remove, readdir, access, readFile, writeFile} from 'fs/promises';
 import {existsSync} from 'fs';
 import path from 'path';
 import {execSync} from 'child_process';
@@ -70,20 +70,40 @@ async function copyDist() {
   }
 }
 
-async function patchIndexHtml() {
-  const indexPath = path.join(target, 'index.html');
-  try {
-    let contents = await readFile(indexPath, 'utf8');
-    const updated = contents
-      .replace(/\/3dGlider\//g, '/3dGliderWeb/')
-      .replace(/href="\/vite\.svg"/g, 'href="/3dGliderWeb/vite.svg"')
-      .replace(/src="\/vite\.svg"/g, 'src="/3dGliderWeb/vite.svg"');
-    if (updated !== contents) {
-      await writeFile(indexPath, updated, 'utf8');
-      console.log('Patched index.html for 3dGliderWeb paths');
+const TEXT_EXTS = new Set(['.html', '.js', '.css', '.svg', '.json', '.map']);
+
+async function collectFiles(dir) {
+  const entries = await readdir(dir, {withFileTypes: true});
+  const files = [];
+  for (const entry of entries) {
+    if (entry.name === '.git') continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...await collectFiles(full));
+    else files.push(full);
+  }
+  return files;
+}
+
+async function patchDeployedPaths() {
+  const files = await collectFiles(target);
+  let patched = 0;
+  for (const file of files) {
+    if (!TEXT_EXTS.has(path.extname(file))) continue;
+    const contents = await readFile(file, 'utf8');
+    let updated = contents.replace(/\/3dGlider\//g, '/3dGliderWeb/');
+    if (path.basename(file) === 'index.html') {
+      updated = updated
+        .replace(/href="\/vite\.svg"/g, 'href="/3dGliderWeb/vite.svg"')
+        .replace(/src="\/vite\.svg"/g, 'src="/3dGliderWeb/vite.svg"');
     }
-  } catch (err) {
-    console.warn('Warning: could not patch index.html:', err.message || err);
+    if (updated !== contents) {
+      await writeFile(file, updated, 'utf8');
+      patched += 1;
+      console.log('Patched', path.relative(target, file), 'for 3dGliderWeb paths');
+    }
+  }
+  if (patched === 0) {
+    console.warn('Warning: no deployed files contained /3dGlider/ paths');
   }
 }
 
@@ -98,7 +118,7 @@ async function deploy() {
   await ensureTargetRepo();
   await clearTarget();
   await copyDist();
-  await patchIndexHtml();
+  await patchDeployedPaths();
 
   try {
     run(`git -C "${target}" add --all`);
