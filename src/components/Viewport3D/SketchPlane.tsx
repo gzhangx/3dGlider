@@ -44,7 +44,7 @@ import {
 } from '../../lib/sketchInteraction'
 import { planeOriginFromPose, planeNormalFromPose } from '../../lib/planePose'
 import { PLANE_SIZE, SCENE_TO_MM } from '../../lib/units'
-import { textToSketchLines } from '../../lib/sketchFont'
+import { initSketchFonts, setActiveSketchFont } from '../../lib/sketchFont'
 import { regularPolygonLines } from '../../lib/polygonSketch'
 import { distToSeg, distToCircle, distToArc, computeCut, computeCircleCut, computeArcCut, CutResult, CircleCutResult, ArcCutResult } from '../../lib/cutTool'
 import { useWorldPerPixel } from './useWorldPerPixel'
@@ -451,7 +451,7 @@ export function SketchPlane() {
     activePlane, activeTool, constructionMode, snapToGrid, snapToOtherPlanes, snapToObjects,
     sketchElements, sketchConstraints, sketches, editingSketchId,
     selectedElementIds, selectedPointRefs, selectElement, selectElements, selectPoint, togglePointSelection,
-    addSketchElement, addSketchElements, sketchText, sketchTextHeightMm, sketchTextAngleDeg, sketchPolygonSides,
+    addSketchElement, addSketchElements, sketchPolygonSides,
     sketchPolygonRadiusMm, sketchCircleRadiusMm,
     updateSketchElement, commitSolvedSketch, deleteSketchElement, cutSketchElement, exitSketch,
     addSketchConstraint, addSketchConstraintsBatch, setIsDraggingPoint, highlightElementIds, setHighlightElementIds,
@@ -464,8 +464,7 @@ export function SketchPlane() {
     selectedElementIds: state.selectedElementIds, selectedPointRefs: state.selectedPointRefs,
     selectElement: state.selectElement, selectPoint: state.selectPoint, togglePointSelection: state.togglePointSelection,
     selectElements: state.selectElements, addSketchElement: state.addSketchElement,
-    addSketchElements: state.addSketchElements, sketchText: state.sketchText, sketchTextHeightMm: state.sketchTextHeightMm,
-    sketchTextAngleDeg: state.sketchTextAngleDeg, sketchPolygonSides: state.sketchPolygonSides,
+    addSketchElements: state.addSketchElements, sketchPolygonSides: state.sketchPolygonSides,
     sketchPolygonRadiusMm: state.sketchPolygonRadiusMm, sketchCircleRadiusMm: state.sketchCircleRadiusMm,
     updateSketchElement: state.updateSketchElement,
     commitSolvedSketch: state.commitSolvedSketch,
@@ -930,9 +929,37 @@ export function SketchPlane() {
     const pt = snapTarget ? snapTarget.pt : doSnap(getRaw(e))
 
     if (activeTool === 'text') {
-      const height = Math.max(sketchTextHeightMm, 0.5) / SCENE_TO_MM
-      const lines = textToSketchLines(sketchText, pt, height, 0.12, sketchTextAngleDeg)
-      if (lines.length > 0) addSketchElements(lines)
+      const clickPt = pt
+      void (async () => {
+        await initSketchFonts()
+        const state = useModelStore.getState()
+        setActiveSketchFont(state.sketchFontId)
+        const hit = state.sketchElements.find((el) => {
+          if (el.type !== 'line' || !el.textId) return false
+          const dx = el.end.x - el.start.x
+          const dy = el.end.y - el.start.y
+          const len2 = dx * dx + dy * dy
+          const t = len2 < 1e-12 ? 0 : Math.max(0, Math.min(1, ((clickPt.x - el.start.x) * dx + (clickPt.y - el.start.y) * dy) / len2))
+          const px = el.start.x + t * dx
+          const py = el.start.y + t * dy
+          return Math.hypot(clickPt.x - px, clickPt.y - py) < 0.12
+        })
+        if (hit?.type === 'line' && hit.textId) {
+          state.selectElement(hit.id)
+          return
+        }
+        if (!state.sketchText) return
+        const height = Math.max(state.sketchTextHeightMm, 0.5) / SCENE_TO_MM
+        state.placeSketchText({
+          id: crypto.randomUUID(),
+          text: state.sketchText,
+          origin: clickPt,
+          height,
+          angleDeg: state.sketchTextAngleDeg,
+          fontId: state.sketchFontId,
+          tracking: 0.12,
+        })
+      })()
       return
     }
 

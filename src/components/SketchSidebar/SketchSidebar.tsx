@@ -14,6 +14,7 @@ import { coincidenceConstraintForSelection, sketchPoint, sketchPointUpdates } fr
 import styles from './SketchSidebar.module.css'
 import { constraintElementIds } from '../../lib/constraintUtils'
 import { SCENE_TO_MM } from '../../lib/units'
+import { registerSketchFont, setActiveSketchFont } from '../../lib/sketchFont'
 
 interface ToolBtn { id: SketchTool; label: string; key: string; icon: string }
 const TOOLS: ToolBtn[] = [
@@ -45,9 +46,9 @@ export function SketchSidebar() {
     selectedElementIds, selectedPointRefs, selectElement2,
     updateSketchElement, addSketchConstraint, deleteSketchConstraint, applyConstraints,
     setHighlightElementIds, showElementNames, setShowElementNames,
-    sketchText, sketchTextHeightMm, sketchTextAngleDeg, sketchPolygonSides,
+    sketchText, sketchTextHeightMm, sketchTextAngleDeg, sketchFontId, sketchFonts, activeSketchTextId, sketchPolygonSides,
     sketchPolygonRadiusMm, sketchCircleRadiusMm,
-    setSketchText, setSketchTextHeightMm, setSketchTextAngleDeg, setSketchPolygonSides,
+    setSketchText, setSketchTextHeightMm, setSketchTextAngleDeg, setSketchFontId, addSketchFont, setSketchPolygonSides,
     setSketchPolygonRadiusMm, setSketchCircleRadiusMm,
   } = useModelStore(useShallow((state) => ({
     mode: state.mode, activeTool: state.activeTool, constructionMode: state.constructionMode,
@@ -64,10 +65,13 @@ export function SketchSidebar() {
     applyConstraints: state.applyConstraints, setHighlightElementIds: state.setHighlightElementIds,
     showElementNames: state.showElementNames, setShowElementNames: state.setShowElementNames,
     sketchText: state.sketchText, sketchTextHeightMm: state.sketchTextHeightMm,
-    sketchTextAngleDeg: state.sketchTextAngleDeg, sketchPolygonSides: state.sketchPolygonSides,
+    sketchTextAngleDeg: state.sketchTextAngleDeg, sketchFontId: state.sketchFontId, sketchFonts: state.sketchFonts,
+    activeSketchTextId: state.activeSketchTextId,
+    sketchPolygonSides: state.sketchPolygonSides,
     sketchPolygonRadiusMm: state.sketchPolygonRadiusMm, sketchCircleRadiusMm: state.sketchCircleRadiusMm,
     setSketchText: state.setSketchText, setSketchTextHeightMm: state.setSketchTextHeightMm,
-    setSketchTextAngleDeg: state.setSketchTextAngleDeg, setSketchPolygonSides: state.setSketchPolygonSides,
+    setSketchTextAngleDeg: state.setSketchTextAngleDeg, setSketchFontId: state.setSketchFontId,
+    addSketchFont: state.addSketchFont, setSketchPolygonSides: state.setSketchPolygonSides,
     setSketchPolygonRadiusMm: state.setSketchPolygonRadiusMm, setSketchCircleRadiusMm: state.setSketchCircleRadiusMm,
   })))
 
@@ -269,7 +273,7 @@ export function SketchSidebar() {
   return (
     <aside className={styles.sidebar}>
       <span className={styles.heading}>Tools</span>
-      {activeTool === 'text' && (
+      {(activeTool === 'text' || !!activeSketchTextId) && (
         <div className={styles.section}>
           <span className={styles.heading}>Text</span>
           <input
@@ -279,6 +283,40 @@ export function SketchSidebar() {
             onChange={(e) => setSketchText(e.target.value)}
             placeholder="Merry Xmas"
           />
+          <label className={styles.fontSelectLabel}>
+            Font
+            <select
+              className={styles.constraintInput}
+              value={sketchFontId}
+              onChange={(e) => {
+                setActiveSketchFont(e.target.value)
+                setSketchFontId(e.target.value)
+              }}
+            >
+              {sketchFonts.map((font) => (
+                <option key={font.id} value={font.id}>{font.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className={styles.fontFileBtn}>
+            Load font
+            <input
+              type="file"
+              accept=".ttf,.otf,font/ttf,font/otf"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (!file) return
+                void file.arrayBuffer().then((buffer) => {
+                  const id = `custom:${file.name}`
+                  const label = file.name.replace(/\.(ttf|otf)$/i, '')
+                  registerSketchFont(id, label, buffer)
+                  addSketchFont({ id, label })
+                })
+              }}
+            />
+          </label>
           <label className={styles.constraintRow}>
             Height
             <input
@@ -302,7 +340,7 @@ export function SketchSidebar() {
             />
             °
           </label>
-          <span className={styles.hint}>Click the sketch to place the text center. Face sketches start at -90° so the first letter is at the top, then pocket into the solid.</span>
+          <span className={styles.hint}>{activeSketchTextId ? 'Edit the text, font, height, or angle to update the selected letters. Click empty space to place another text. Esc deselects.' : 'Click the sketch to place the text center. Face sketches start at -90° so the first letter is at the top, then pocket into the solid.'}</span>
         </div>
       )}
 

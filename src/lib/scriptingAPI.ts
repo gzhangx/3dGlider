@@ -14,7 +14,7 @@
 
 import { type SketchPlanePose, type Sketch, type Parameter } from '../store/modelStore'
 import { cylinderFacePose } from './planePose'
-import { textToSketchLines } from './sketchFont'
+import { initSketchFonts, setActiveSketchFont } from './sketchFont'
 import { regularPolygonLines } from './polygonSketch'
 import type { ModelState } from '../store/modelStore'
 
@@ -126,12 +126,25 @@ export function createScriptingAPI(store: LiveModelStore) {
   /**
    * Add text outlines as closed line loops. Height is in scene units.
    */
-  async function addText(text: string, x: number, y: number, height: number, angleDeg = 0): Promise<string[]> {
+  async function addText(text: string, x: number, y: number, height: number, angleDeg = 0, fontId?: string): Promise<string[]> {
     const state = store.getState()
     if (!state.activePlane) throw new Error('No active sketch')
-    const lines = textToSketchLines(text, { x, y }, height, 0.12, angleDeg)
-    state.addSketchElements(lines)
-    return lines.map((line) => line.id)
+    await initSketchFonts()
+    const selected = fontId ?? state.sketchFontId
+    setActiveSketchFont(selected)
+    const id = crypto.randomUUID()
+    state.placeSketchText({
+      id,
+      text,
+      origin: { x, y },
+      height,
+      angleDeg,
+      fontId: selected,
+      tracking: 0.12,
+    })
+    return store.getState().sketchElements
+      .filter((el) => el.type === 'line' && el.textId === id)
+      .map((el) => el.id)
   }
 
   /**

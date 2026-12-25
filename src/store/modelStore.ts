@@ -9,6 +9,8 @@ import {
 import { reapplyParametricConstraints, solveConstraints, solveConstraintsDetailed, type ConstraintSolveResult, type SolverDebugLog } from '../lib/constraintSolve'
 import { constraintElementIds, constraintsEquivalent, remapConstraintsAfterRemoval } from '../lib/constraintUtils'
 import { defaultSketchTextAngleDeg } from '../lib/planePose'
+import { sketchTextLines } from '../lib/sketchFont'
+import { SCENE_TO_MM } from '../lib/units'
 
 export type PlaneId = 'XY' | 'XZ' | 'YZ'
 export type AppMode = 'view' | 'sketch'
@@ -36,6 +38,17 @@ export interface SketchLine {
   type: 'line'; id: string; start: SketchPoint; end: SketchPoint
   construction?: boolean
   name?: string
+  textId?: string
+}
+
+export interface SketchTextItem {
+  id: string
+  text: string
+  origin: SketchPoint
+  height: number
+  angleDeg: number
+  fontId: string
+  tracking: number
 }
 export interface SketchRect {
   type: 'rect'; id: string; start: SketchPoint; end: SketchPoint
@@ -79,6 +92,7 @@ export interface Sketch {
   id: string
   plane: SketchPlanePose
   elements: SketchElement[]
+  texts?: SketchTextItem[]
   constraints?: SketchConstraint[]
   name?: string
   color?: string
@@ -210,6 +224,63 @@ function isSketchElement(value: unknown): value is SketchElement {
   return el.type === 'line' || el.type === 'rect' || el.type === 'circle' || el.type === 'arc'
 }
 
+function isSketchTextItem(value: unknown): value is SketchTextItem {
+  if (!value || typeof value !== 'object') return false
+  const item = value as SketchTextItem
+  return typeof item.id === 'string'
+    && typeof item.text === 'string'
+    && !!item.origin
+    && typeof item.origin.x === 'number'
+    && typeof item.origin.y === 'number'
+    && typeof item.height === 'number'
+    && Number.isFinite(item.height)
+    && typeof item.angleDeg === 'number'
+    && Number.isFinite(item.angleDeg)
+    && typeof item.fontId === 'string'
+    && typeof item.tracking === 'number'
+    && Number.isFinite(item.tracking)
+}
+
+function namedTextLines(lines: SketchLine[], startCounter: number): { lines: SketchLine[]; lineCounter: number } {
+  let lineCounter = startCounter
+  return {
+    lines: lines.map((line) => {
+      if (line.name) return line
+      lineCounter += 1
+      return { ...line, name: `Line${lineCounter}` }
+    }),
+    lineCounter,
+  }
+}
+
+function replaceTextOutlines(
+  elements: SketchElement[],
+  item: SketchTextItem,
+  lineCounter: number,
+): { elements: SketchElement[]; lineCounter: number } {
+  const kept = elements.filter((el) => !(el.type === 'line' && el.textId === item.id))
+  try {
+    const named = namedTextLines(sketchTextLines(item), lineCounter)
+    return { elements: [...kept, ...named.lines], lineCounter: named.lineCounter }
+  } catch {
+    return { elements: kept, lineCounter }
+  }
+}
+
+function textLineIds(elements: SketchElement[], textId: string): string[] {
+  return elements.filter((el): el is SketchLine => el.type === 'line' && el.textId === textId).map((el) => el.id)
+}
+
+function dissolveTextIds(elements: SketchElement[], textIds: Set<string>): SketchElement[] {
+  if (textIds.size === 0) return elements
+  return elements.map((el) => {
+    if (el.type !== 'line' || !el.textId || !textIds.has(el.textId)) return el
+    const { textId, ...rest } = el
+    void textId
+    return rest
+  })
+}
+
 function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: ExtrudeFeature[]; revolves: RevolveFeature[]; lofts: LoftFeature[]; sweeps: SweepFeature[]; shells: ShellFeature[]; patterns: PatternFeature[]; wraps: WrapFeature[]; parameters: Parameter[]; name?: string } | null {
   if (!value || typeof value !== 'object') return null
   const raw = value as Partial<ModelData>
@@ -250,6 +321,7 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
           offset: s.plane.offset,
         },
         elements: s.elements,
+        ...(Array.isArray((s as Sketch).texts) ? { texts: ((s as Sketch).texts ?? []).filter(isSketchTextItem) } : {}),
         ...(constraints.length > 0 ? { constraints } : {}),
         ...(typeof r.name === 'string' ? { name: r.name } : {}),
         ...(typeof r.color === 'string' ? { color: r.color } : {}),
@@ -457,6 +529,8 @@ export interface ModelState {
   snapToOtherPlanes: boolean
   snapToObjects: boolean
   sketchElements: SketchElement[]
+  sketchTexts: SketchTextItem[]
+  activeSketchTextId: string | null
   sketchConstraints: SketchConstraint[]   // constraints for current working sketch
   sketches: Sketch[]
   extrudes: ExtrudeFeature[]
@@ -470,6 +544,8 @@ export interface ModelState {
   sketchText: string
   sketchTextHeightMm: number
   sketchTextAngleDeg: number
+  sketchFontId: string
+  sketchFonts: Array<{ id: string; label: string }>
   sketchPolygonSides: number
   sketchPolygonRadiusMm: number
   sketchCircleRadiusMm: number
@@ -529,9 +605,13 @@ export interface ModelState {
   commitSolvedSketch: (result: ConstraintSolveResult) => void
   addSketchElement: (el: SketchElement) => void
   addSketchElements: (els: SketchElement[]) => void
+  placeSketchText: (item: SketchTextItem) => void
+  setActiveSketchTextId: (id: string | null) => void
   setSketchText: (text: string) => void
   setSketchTextHeightMm: (heightMm: number) => void
   setSketchTextAngleDeg: (angleDeg: number) => void
+  setSketchFontId: (fontId: string) => void
+  addSketchFont: (font: { id: string; label: string }) => void
   setSketchPolygonSides: (sides: number) => void
   setSketchPolygonRadiusMm: (radiusMm: number) => void
   setSketchCircleRadiusMm: (radiusMm: number) => void
@@ -592,6 +672,8 @@ export const useModelStore = create<ModelState>((set, get) => ({
   snapToOtherPlanes: false,
   snapToObjects: true,
   sketchElements: [],
+  sketchTexts: [],
+  activeSketchTextId: null,
   sketchConstraints: [],
   sketches: [],
   extrudes: [],
@@ -605,6 +687,12 @@ export const useModelStore = create<ModelState>((set, get) => ({
   sketchText: 'Merry',
   sketchTextHeightMm: 8,
   sketchTextAngleDeg: 0,
+  sketchFontId: 'liberation-sans',
+  sketchFonts: [
+    { id: 'liberation-sans', label: 'Liberation Sans' },
+    { id: 'liberation-serif', label: 'Liberation Serif' },
+    { id: 'liberation-mono', label: 'Liberation Mono' },
+  ],
   sketchPolygonSides: 12,
   sketchPolygonRadiusMm: 0,
   sketchCircleRadiusMm: 0,
@@ -636,12 +724,37 @@ export const useModelStore = create<ModelState>((set, get) => ({
   canRedo: false,
 
   setHoveredPlane: (hoveredPlane) => set({ hoveredPlane }),
-  setActiveTool: (activeTool) => set({ activeTool, selectedElementId: null, selectedElementId2: null, selectedElementIds: [], selectedPointRefs: [] }),
+  setActiveTool: (activeTool) => set({ activeTool, selectedElementId: null, selectedElementId2: null, selectedElementIds: [], selectedPointRefs: [], activeSketchTextId: null }),
   setConstructionMode: (constructionMode) => set({ constructionMode }),
   setSnapToGrid: (snapToGrid) => set({ snapToGrid }),
   setSnapToOtherPlanes: (snapToOtherPlanes) => set({ snapToOtherPlanes }),
   setSnapToObjects: (snapToObjects) => set({ snapToObjects }),
-  selectElement: (id) => set({ selectedElementId: id, selectedElementId2: null, selectedElementIds: id ? [id] : [], selectedPointRefs: [], highlightElementIds: [] }),
+  selectElement: (id) => set((s) => {
+    if (!id) {
+      return { selectedElementId: null, selectedElementId2: null, selectedElementIds: [], selectedPointRefs: [], highlightElementIds: [], activeSketchTextId: null }
+    }
+    const el = s.sketchElements.find((item) => item.id === id)
+    const textId = el?.type === 'line' ? el.textId : undefined
+    if (textId) {
+      const ids = textLineIds(s.sketchElements, textId)
+      const text = s.sketchTexts.find((item) => item.id === textId)
+      return {
+        selectedElementId: ids[0] ?? id,
+        selectedElementId2: null,
+        selectedElementIds: ids,
+        selectedPointRefs: [],
+        highlightElementIds: [],
+        activeSketchTextId: textId,
+        ...(text ? {
+          sketchText: text.text,
+          sketchTextHeightMm: text.height * SCENE_TO_MM,
+          sketchTextAngleDeg: text.angleDeg,
+          sketchFontId: text.fontId,
+        } : {}),
+      }
+    }
+    return { selectedElementId: id, selectedElementId2: null, selectedElementIds: [id], selectedPointRefs: [], highlightElementIds: [], activeSketchTextId: null }
+  }),
   selectElement2: (id) => set((s) => ({
     selectedElementId2: id,
     selectedElementIds: id
@@ -770,9 +883,103 @@ export const useModelStore = create<ModelState>((set, get) => ({
     }
   }),
 
-  setSketchText: (sketchText) => set({ sketchText }),
-  setSketchTextHeightMm: (sketchTextHeightMm) => set({ sketchTextHeightMm }),
-  setSketchTextAngleDeg: (sketchTextAngleDeg) => set({ sketchTextAngleDeg }),
+  placeSketchText: (item) => set((s) => {
+    const named = namedTextLines(sketchTextLines(item), s.lineCounter)
+    const ids = named.lines.map((line) => line.id)
+    return {
+      sketchTexts: [...s.sketchTexts.filter((text) => text.id !== item.id), item],
+      sketchElements: [...s.sketchElements.filter((el) => !(el.type === 'line' && el.textId === item.id)), ...named.lines],
+      lineCounter: named.lineCounter,
+      activeSketchTextId: item.id,
+      selectedElementId: ids[0] ?? null,
+      selectedElementId2: null,
+      selectedElementIds: ids,
+      selectedPointRefs: [],
+    }
+  }),
+  setActiveSketchTextId: (activeSketchTextId) => set({ activeSketchTextId }),
+  setSketchText: (sketchText) => set((s) => {
+    if (!s.activeSketchTextId) return { sketchText }
+    const current = s.sketchTexts.find((item) => item.id === s.activeSketchTextId)
+    if (!current) return { sketchText, activeSketchTextId: null }
+    const item = { ...current, text: sketchText }
+    const next = replaceTextOutlines(s.sketchElements, item, s.lineCounter)
+    const ids = textLineIds(next.elements, item.id)
+    return {
+      sketchText,
+      sketchTexts: s.sketchTexts.map((text) => text.id === item.id ? item : text),
+      sketchElements: next.elements,
+      lineCounter: next.lineCounter,
+      selectedElementId: ids[0] ?? null,
+      selectedElementIds: ids,
+    }
+  }),
+  setSketchTextHeightMm: (sketchTextHeightMm) => set((s) => {
+    if (!s.activeSketchTextId) return { sketchTextHeightMm }
+    const current = s.sketchTexts.find((item) => item.id === s.activeSketchTextId)
+    if (!current) return { sketchTextHeightMm, activeSketchTextId: null }
+    const item = { ...current, height: Math.max(sketchTextHeightMm, 0.5) / SCENE_TO_MM }
+    const next = replaceTextOutlines(s.sketchElements, item, s.lineCounter)
+    const ids = textLineIds(next.elements, item.id)
+    return {
+      sketchTextHeightMm,
+      sketchTexts: s.sketchTexts.map((text) => text.id === item.id ? item : text),
+      sketchElements: next.elements,
+      lineCounter: next.lineCounter,
+      selectedElementId: ids[0] ?? null,
+      selectedElementIds: ids,
+    }
+  }),
+  setSketchTextAngleDeg: (sketchTextAngleDeg) => set((s) => {
+    if (!s.activeSketchTextId) return { sketchTextAngleDeg }
+    const current = s.sketchTexts.find((item) => item.id === s.activeSketchTextId)
+    if (!current) return { sketchTextAngleDeg, activeSketchTextId: null }
+    const item = { ...current, angleDeg: sketchTextAngleDeg }
+    const next = replaceTextOutlines(s.sketchElements, item, s.lineCounter)
+    const ids = textLineIds(next.elements, item.id)
+    return {
+      sketchTextAngleDeg,
+      sketchTexts: s.sketchTexts.map((text) => text.id === item.id ? item : text),
+      sketchElements: next.elements,
+      lineCounter: next.lineCounter,
+      selectedElementId: ids[0] ?? null,
+      selectedElementIds: ids,
+    }
+  }),
+  setSketchFontId: (sketchFontId) => set((s) => {
+    if (!s.activeSketchTextId) return { sketchFontId }
+    const current = s.sketchTexts.find((item) => item.id === s.activeSketchTextId)
+    if (!current) return { sketchFontId, activeSketchTextId: null }
+    const item = { ...current, fontId: sketchFontId }
+    const next = replaceTextOutlines(s.sketchElements, item, s.lineCounter)
+    const ids = textLineIds(next.elements, item.id)
+    return {
+      sketchFontId,
+      sketchTexts: s.sketchTexts.map((text) => text.id === item.id ? item : text),
+      sketchElements: next.elements,
+      lineCounter: next.lineCounter,
+      selectedElementId: ids[0] ?? null,
+      selectedElementIds: ids,
+    }
+  }),
+  addSketchFont: (font) => set((s) => {
+    const sketchFonts = s.sketchFonts.some((item) => item.id === font.id) ? s.sketchFonts : [...s.sketchFonts, font]
+    if (!s.activeSketchTextId) return { sketchFonts, sketchFontId: font.id }
+    const current = s.sketchTexts.find((item) => item.id === s.activeSketchTextId)
+    if (!current) return { sketchFonts, sketchFontId: font.id, activeSketchTextId: null }
+    const item = { ...current, fontId: font.id }
+    const next = replaceTextOutlines(s.sketchElements, item, s.lineCounter)
+    const ids = textLineIds(next.elements, item.id)
+    return {
+      sketchFonts,
+      sketchFontId: font.id,
+      sketchTexts: s.sketchTexts.map((text) => text.id === item.id ? item : text),
+      sketchElements: next.elements,
+      lineCounter: next.lineCounter,
+      selectedElementId: ids[0] ?? null,
+      selectedElementIds: ids,
+    }
+  }),
   setSketchPolygonSides: (sides) => set({ sketchPolygonSides: Math.max(3, Math.min(64, Math.round(sides) || 12)) }),
   setSketchPolygonRadiusMm: (radiusMm) => set({ sketchPolygonRadiusMm: Math.max(0, radiusMm) }),
   setSketchCircleRadiusMm: (radiusMm) => set({ sketchCircleRadiusMm: Math.max(0, radiusMm) }),
@@ -792,20 +999,31 @@ export const useModelStore = create<ModelState>((set, get) => ({
   // mid-edit â€” so exitSketch's lookup by id later found nothing to update and
   // silently discarded the sketch, along with anything drawn afterward.
   deleteSketchElement: (id) =>
-    set((s) => ({
-      selectedElementId: null,
-      selectedElementId2: null,
-      selectedElementIds: [],
-      selectedPointRefs: [],
-      sketchElements: s.sketchElements.filter((el) => el.id !== id),
-      sketchConstraints: s.sketchConstraints.filter((constraint) => !constraintElementIds(constraint).includes(id)),
-    })),
+    set((s) => {
+      const target = s.sketchElements.find((el) => el.id === id)
+      const textId = target?.type === 'line' ? target.textId : undefined
+      const removedIds = new Set(textId ? textLineIds(s.sketchElements, textId) : [id])
+      return {
+        selectedElementId: null,
+        selectedElementId2: null,
+        selectedElementIds: [],
+        selectedPointRefs: [],
+        activeSketchTextId: textId && s.activeSketchTextId === textId ? null : s.activeSketchTextId,
+        sketchTexts: textId ? s.sketchTexts.filter((item) => item.id !== textId) : s.sketchTexts,
+        sketchElements: s.sketchElements.filter((el) => !removedIds.has(el.id)),
+        sketchConstraints: s.sketchConstraints.filter((constraint) => !constraintElementIds(constraint).some((cid) => removedIds.has(cid))),
+      }
+    }),
 
   cutSketchElement: (id, replacements) =>
     set((s) => {
       const original = s.sketchElements.find((el) => el.id === id)
+      const textId = original?.type === 'line' ? original.textId : undefined
+      const dissolved = textId ? dissolveTextIds(s.sketchElements, new Set([textId])) : s.sketchElements
       return {
-        sketchElements: [...s.sketchElements.filter((el) => el.id !== id), ...replacements],
+        sketchTexts: textId ? s.sketchTexts.filter((item) => item.id !== textId) : s.sketchTexts,
+        activeSketchTextId: textId && s.activeSketchTextId === textId ? null : s.activeSketchTextId,
+        sketchElements: [...dissolved.filter((el) => el.id !== id), ...replacements],
         // Re-point constraints at whichever replacement piece preserves the
         // same point (e.g. a circle's center survives unchanged on every kept
         // arc) instead of just dropping them â€” see remapConstraintsAfterRemoval.
@@ -1005,16 +1223,19 @@ export const useModelStore = create<ModelState>((set, get) => ({
 
   cancelNewSketch: () => set({ newSketchArmed: false, previewPlane: null }),
 
-  startNewSketch: (plane, offset = 0) =>
+  startNewSketch: (plane, offset = 0) => {
+    const pose = typeof plane === 'string' ? presetPlanePose(plane, offset) : plane
     set({
       mode: 'sketch',
-      activePlane: typeof plane === 'string' ? presetPlanePose(plane, offset) : plane,
+      activePlane: pose,
       previewPlane: null,
       newSketchArmed: false,
       activeTool: 'select',
-      sketchTextAngleDeg: typeof plane !== 'string' ? defaultSketchTextAngleDeg(plane) : 0,
+      sketchTextAngleDeg: defaultSketchTextAngleDeg(pose),
       constructionMode: false,
       sketchElements: [],
+      sketchTexts: [],
+      activeSketchTextId: null,
       sketchConstraints: [],
       selectedElementId: null,
       selectedElementId2: null,
@@ -1022,7 +1243,8 @@ export const useModelStore = create<ModelState>((set, get) => ({
       selectedPointRefs: [],
       highlightElementIds: [],
       editingSketchId: null,
-    }),
+    })
+  },
 
   editSketch: (sketchId) =>
     set((s) => {
@@ -1036,6 +1258,8 @@ export const useModelStore = create<ModelState>((set, get) => ({
         constructionMode: false,
         sketchTextAngleDeg: defaultSketchTextAngleDeg(target.plane),
         sketchElements: target.elements,
+        sketchTexts: target.texts ?? [],
+        activeSketchTextId: null,
         sketchConstraints: target.constraints ?? [],
         selectedElementId: null,
         selectedElementId2: null,
@@ -1053,16 +1277,17 @@ export const useModelStore = create<ModelState>((set, get) => ({
       let droppedSketchId: string | null = null
       if (s.activePlane && s.sketchElements.length > 0) {
         const constraints = s.sketchConstraints.length > 0 ? s.sketchConstraints : undefined
+        const texts = s.sketchTexts.length > 0 ? s.sketchTexts : undefined
         if (s.editingSketchId) {
           newSketchId = s.editingSketchId
           sketches = sketches.map((sk) =>
             sk.id === s.editingSketchId
-              ? { ...sk, plane: s.activePlane!, elements: s.sketchElements, ...(constraints ? { constraints } : { constraints: undefined }) }
+              ? { ...sk, plane: s.activePlane!, elements: s.sketchElements, ...(texts ? { texts } : { texts: undefined }), ...(constraints ? { constraints } : { constraints: undefined }) }
               : sk,
           )
         } else {
           newSketchId = crypto.randomUUID()
-          sketches = [...sketches, { id: newSketchId, plane: s.activePlane, elements: s.sketchElements, ...(constraints ? { constraints } : {}) }]
+          sketches = [...sketches, { id: newSketchId, plane: s.activePlane, elements: s.sketchElements, ...(texts ? { texts } : {}), ...(constraints ? { constraints } : {}) }]
         }
       } else if (s.editingSketchId) {
         sketches = sketches.filter((sk) => sk.id !== s.editingSketchId)
@@ -1093,6 +1318,8 @@ export const useModelStore = create<ModelState>((set, get) => ({
         activeTool: 'select',
         constructionMode: false,
         sketchElements: [],
+        sketchTexts: [],
+        activeSketchTextId: null,
         sketchConstraints: [],
         selectedElementId: null,
         selectedElementId2: null,
@@ -1159,6 +1386,8 @@ export const useModelStore = create<ModelState>((set, get) => ({
       activeTool: 'select',
       constructionMode: false,
       sketchElements: [],
+      sketchTexts: [],
+      activeSketchTextId: null,
       sketchConstraints: [],
       selectedElementId: null,
       selectedElementId2: null,

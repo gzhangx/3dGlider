@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { encodeSTL } from '../src/lib/exportSTL'
-import { textToSketchLines } from '../src/lib/sketchFont'
+import { setActiveSketchFont, textToSketchLines } from '../src/lib/sketchFont'
 import { sketchElementsToShape } from '../src/lib/sketchToShape'
 import { regularPolygonLines } from '../src/lib/polygonSketch'
 import { buildWrapGeometry } from '../src/lib/wrapModel'
@@ -129,6 +129,48 @@ describe('printable modeling', () => {
     }
     // The top bar of F is wider than its foot, and -90° turns that top toward +X.
     expect(spanY(maxX)).toBeGreaterThan(spanY(minX))
+  })
+
+  it('keeps lowercase letters distinct and can switch fonts', () => {
+    const mixed = textToSketchLines('Merry', { x: 0, y: 0 }, 1)
+    const upper = textToSketchLines('MERRY', { x: 0, y: 0 }, 1)
+    expect(mixed.length).not.toBe(upper.length)
+
+    setActiveSketchFont('liberation-serif')
+    const serif = textToSketchLines('O', { x: 0, y: 0 }, 1)
+    setActiveSketchFont('liberation-sans')
+    const sans = textToSketchLines('O', { x: 0, y: 0 }, 1)
+    const span = (lines: typeof sans) => {
+      const xs = lines.flatMap((line) => [line.start.x, line.end.x])
+      return Math.max(...xs) - Math.min(...xs)
+    }
+    expect(span(serif)).not.toBeCloseTo(span(sans), 3)
+  })
+
+  it('updates placed text when the text string changes', async () => {
+    const { useModelStore } = await import('../src/store/modelStore')
+    const store = useModelStore.getState()
+    store.startNewSketch('XY')
+    store.placeSketchText({
+      id: 'text-1',
+      text: 'Merry',
+      origin: { x: 0, y: 0 },
+      height: 0.8,
+      angleDeg: 0,
+      fontId: 'liberation-sans',
+      tracking: 0.12,
+    })
+    const before = useModelStore.getState().sketchElements.length
+    expect(before).toBeGreaterThan(0)
+    expect(useModelStore.getState().sketchTexts[0]?.text).toBe('Merry')
+
+    useModelStore.getState().setSketchText('Hi')
+    const after = useModelStore.getState()
+    expect(after.sketchTexts[0]?.text).toBe('Hi')
+    expect(after.sketchElements.length).toBeGreaterThan(0)
+    expect(after.sketchElements.length).not.toBe(before)
+    expect(after.sketchElements.every((el) => el.type === 'line' && el.textId === 'text-1')).toBe(true)
+    store.exitSketch()
   })
 
   it('wrap-cuts maze channels into a cylindrical shell', () => {

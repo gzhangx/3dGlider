@@ -1,100 +1,199 @@
+import { parse as parseFontBuffer, type Font, type Glyph, type PathCommand } from 'opentype.js'
+import liberationSansUrl from '../assets/fonts/LiberationSans-Regular.ttf?url'
+import liberationSerifUrl from '../assets/fonts/LiberationSerif-Regular.ttf?url'
+import liberationMonoUrl from '../assets/fonts/LiberationMono-Regular.ttf?url'
 import type { SketchLine, SketchPoint } from '../store/modelStore'
 
 type Contour = Array<[number, number]>
+type FontLoader = (fileName: string) => Promise<ArrayBuffer>
 
-/** Unit-square glyph outlines. Each glyph is one or more closed contours. */
-const GLYPHS: Record<string, Contour[]> = {
-  ' ': [],
-  '-': [[[0.15, 0.45], [0.85, 0.45], [0.85, 0.58], [0.15, 0.58]]],
-  '/': [[[0.18, 0.0], [0.38, 0.0], [0.82, 1.0], [0.62, 1.0]]],
-  '.': [[[0.38, 0.0], [0.62, 0.0], [0.62, 0.18], [0.38, 0.18]]],
-  "'": [[[0.40, 0.72], [0.58, 0.72], [0.52, 1.0], [0.40, 1.0]]],
-  '0': [
-    ellipse(0.5, 0.5, 0.38, 0.5, 16),
-    ellipse(0.5, 0.5, 0.2, 0.32, 16),
-  ],
-  '1': [[[0.28, 0.82], [0.48, 1.0], [0.62, 1.0], [0.62, 0.0], [0.42, 0.0], [0.42, 0.78], [0.28, 0.7]]],
-  '2': [[[0.18, 0.78], [0.32, 1.0], [0.72, 1.0], [0.84, 0.82], [0.84, 0.62], [0.38, 0.18], [0.84, 0.18], [0.84, 0.0], [0.16, 0.0], [0.16, 0.2], [0.62, 0.64], [0.62, 0.8], [0.36, 0.8], [0.28, 0.7]]],
-  '3': [[[0.2, 0.86], [0.36, 1.0], [0.7, 1.0], [0.84, 0.84], [0.84, 0.62], [0.68, 0.5], [0.84, 0.38], [0.84, 0.16], [0.7, 0.0], [0.34, 0.0], [0.18, 0.16], [0.34, 0.22], [0.62, 0.18], [0.66, 0.32], [0.42, 0.42], [0.42, 0.58], [0.66, 0.68], [0.62, 0.82], [0.36, 0.82]]],
-  '4': [[[0.58, 0.0], [0.78, 0.0], [0.78, 0.28], [0.9, 0.28], [0.9, 0.46], [0.78, 0.46], [0.78, 1.0], [0.56, 1.0], [0.12, 0.46], [0.12, 0.28], [0.58, 0.28]], [[0.58, 0.46], [0.58, 0.78], [0.32, 0.46]]],
-  '5': [[[0.78, 1.0], [0.78, 0.82], [0.36, 0.82], [0.32, 0.58], [0.62, 0.58], [0.82, 0.42], [0.82, 0.16], [0.66, 0.0], [0.28, 0.0], [0.16, 0.16], [0.34, 0.22], [0.6, 0.18], [0.64, 0.34], [0.28, 0.42], [0.2, 1.0]]],
-  '6': [
-    [[0.74, 0.86], [0.58, 1.0], [0.32, 0.92], [0.18, 0.62], [0.18, 0.28], [0.34, 0.0], [0.68, 0.0], [0.84, 0.2], [0.84, 0.42], [0.68, 0.58], [0.4, 0.58], [0.34, 0.42], [0.36, 0.7], [0.5, 0.84], [0.66, 0.78]],
-    ellipse(0.52, 0.28, 0.16, 0.16, 12),
-  ],
-  '7': [[[0.16, 1.0], [0.86, 1.0], [0.86, 0.82], [0.42, 0.0], [0.22, 0.0], [0.64, 0.82], [0.16, 0.82]]],
-  '8': [
-    ellipse(0.5, 0.74, 0.3, 0.26, 14),
-    ellipse(0.5, 0.74, 0.14, 0.12, 12),
-    ellipse(0.5, 0.28, 0.34, 0.28, 14),
-    ellipse(0.5, 0.28, 0.16, 0.13, 12),
-  ],
-  '9': [
-    [[0.26, 0.14], [0.42, 0.0], [0.68, 0.08], [0.82, 0.38], [0.82, 0.72], [0.66, 1.0], [0.32, 1.0], [0.16, 0.8], [0.16, 0.58], [0.32, 0.42], [0.6, 0.42], [0.66, 0.58], [0.64, 0.3], [0.5, 0.16], [0.34, 0.22]],
-    ellipse(0.48, 0.72, 0.16, 0.16, 12),
-  ],
-  A: [
-    [[0.08, 0.0], [0.28, 0.0], [0.38, 0.28], [0.62, 0.28], [0.72, 0.0], [0.92, 0.0], [0.58, 1.0], [0.42, 1.0]],
-    [[0.44, 0.46], [0.56, 0.46], [0.5, 0.72]],
-  ],
-  B: [
-    [[0.16, 0.0], [0.16, 1.0], [0.58, 1.0], [0.8, 0.86], [0.8, 0.62], [0.66, 0.5], [0.82, 0.36], [0.82, 0.14], [0.6, 0.0]],
-    [[0.36, 0.58], [0.54, 0.58], [0.62, 0.68], [0.62, 0.8], [0.54, 0.86], [0.36, 0.86]],
-    [[0.36, 0.14], [0.56, 0.14], [0.64, 0.24], [0.64, 0.36], [0.54, 0.44], [0.36, 0.44]],
-  ],
-  C: [[[0.82, 0.78], [0.66, 1.0], [0.34, 1.0], [0.14, 0.78], [0.14, 0.22], [0.34, 0.0], [0.66, 0.0], [0.82, 0.22], [0.64, 0.28], [0.56, 0.16], [0.4, 0.16], [0.32, 0.3], [0.32, 0.7], [0.4, 0.84], [0.56, 0.84], [0.64, 0.72]]],
-  D: [
-    [[0.16, 0.0], [0.16, 1.0], [0.52, 1.0], [0.82, 0.78], [0.82, 0.22], [0.52, 0.0]],
-    [[0.36, 0.16], [0.5, 0.16], [0.64, 0.3], [0.64, 0.7], [0.5, 0.84], [0.36, 0.84]],
-  ],
-  E: [[[0.16, 0.0], [0.16, 1.0], [0.82, 1.0], [0.82, 0.84], [0.36, 0.84], [0.36, 0.58], [0.74, 0.58], [0.74, 0.42], [0.36, 0.42], [0.36, 0.16], [0.82, 0.16], [0.82, 0.0]]],
-  F: [[[0.16, 0.0], [0.16, 1.0], [0.82, 1.0], [0.82, 0.84], [0.36, 0.84], [0.36, 0.58], [0.72, 0.58], [0.72, 0.42], [0.36, 0.42], [0.36, 0.0]]],
-  G: [[[0.82, 0.78], [0.66, 1.0], [0.34, 1.0], [0.14, 0.78], [0.14, 0.22], [0.34, 0.0], [0.7, 0.0], [0.84, 0.16], [0.84, 0.5], [0.52, 0.5], [0.52, 0.34], [0.66, 0.34], [0.66, 0.2], [0.4, 0.16], [0.32, 0.3], [0.32, 0.7], [0.4, 0.84], [0.56, 0.84], [0.64, 0.72]]],
-  H: [[[0.14, 0.0], [0.14, 1.0], [0.34, 1.0], [0.34, 0.58], [0.66, 0.58], [0.66, 1.0], [0.86, 1.0], [0.86, 0.0], [0.66, 0.0], [0.66, 0.42], [0.34, 0.42], [0.34, 0.0]]],
-  I: [[[0.28, 0.0], [0.28, 0.16], [0.4, 0.16], [0.4, 0.84], [0.28, 0.84], [0.28, 1.0], [0.72, 1.0], [0.72, 0.84], [0.6, 0.84], [0.6, 0.16], [0.72, 0.16], [0.72, 0.0]]],
-  J: [[[0.22, 0.22], [0.38, 0.16], [0.52, 0.22], [0.52, 1.0], [0.72, 1.0], [0.72, 0.2], [0.58, 0.0], [0.28, 0.0], [0.14, 0.16]]],
-  K: [[[0.14, 0.0], [0.14, 1.0], [0.34, 1.0], [0.34, 0.58], [0.68, 1.0], [0.9, 1.0], [0.5, 0.5], [0.92, 0.0], [0.68, 0.0], [0.34, 0.4], [0.34, 0.0]]],
-  L: [[[0.16, 0.0], [0.16, 1.0], [0.36, 1.0], [0.36, 0.16], [0.84, 0.16], [0.84, 0.0]]],
-  M: [[[0.08, 0.0], [0.08, 1.0], [0.28, 1.0], [0.5, 0.42], [0.72, 1.0], [0.92, 1.0], [0.92, 0.0], [0.74, 0.0], [0.74, 0.62], [0.56, 0.16], [0.44, 0.16], [0.26, 0.62], [0.26, 0.0]]],
-  N: [[[0.12, 0.0], [0.12, 1.0], [0.32, 1.0], [0.68, 0.34], [0.68, 1.0], [0.88, 1.0], [0.88, 0.0], [0.68, 0.0], [0.32, 0.66], [0.32, 0.0]]],
-  O: [ellipse(0.5, 0.5, 0.4, 0.5, 18), ellipse(0.5, 0.5, 0.22, 0.32, 16)],
-  P: [
-    [[0.16, 0.0], [0.16, 1.0], [0.58, 1.0], [0.82, 0.82], [0.82, 0.52], [0.58, 0.36], [0.36, 0.36], [0.36, 0.0]],
-    [[0.36, 0.52], [0.54, 0.52], [0.64, 0.62], [0.64, 0.78], [0.54, 0.86], [0.36, 0.86]],
-  ],
-  Q: [
-    ellipse(0.48, 0.54, 0.38, 0.46, 18),
-    ellipse(0.48, 0.54, 0.2, 0.28, 16),
-    [[0.58, 0.22], [0.86, 0.0], [0.7, 0.0], [0.5, 0.16]],
-  ],
-  R: [
-    [[0.16, 0.0], [0.16, 1.0], [0.58, 1.0], [0.82, 0.82], [0.82, 0.54], [0.62, 0.4], [0.86, 0.0], [0.64, 0.0], [0.44, 0.38], [0.36, 0.38], [0.36, 0.0]],
-    [[0.36, 0.54], [0.54, 0.54], [0.64, 0.64], [0.64, 0.78], [0.54, 0.86], [0.36, 0.86]],
-  ],
-  S: [[[0.78, 0.8], [0.62, 1.0], [0.3, 1.0], [0.16, 0.82], [0.16, 0.62], [0.62, 0.46], [0.66, 0.28], [0.5, 0.16], [0.3, 0.22], [0.18, 0.12], [0.34, 0.0], [0.68, 0.0], [0.84, 0.18], [0.84, 0.38], [0.38, 0.54], [0.34, 0.72], [0.48, 0.84], [0.66, 0.78]]],
-  T: [[[0.1, 1.0], [0.9, 1.0], [0.9, 0.84], [0.6, 0.84], [0.6, 0.0], [0.4, 0.0], [0.4, 0.84], [0.1, 0.84]]],
-  U: [[[0.14, 1.0], [0.34, 1.0], [0.34, 0.28], [0.42, 0.16], [0.58, 0.16], [0.66, 0.28], [0.66, 1.0], [0.86, 1.0], [0.86, 0.24], [0.7, 0.0], [0.3, 0.0], [0.14, 0.24]]],
-  V: [[[0.08, 1.0], [0.28, 1.0], [0.5, 0.22], [0.72, 1.0], [0.92, 1.0], [0.6, 0.0], [0.4, 0.0]]],
-  W: [[[0.04, 1.0], [0.22, 1.0], [0.34, 0.28], [0.5, 0.78], [0.66, 0.28], [0.78, 1.0], [0.96, 1.0], [0.76, 0.0], [0.58, 0.0], [0.5, 0.34], [0.42, 0.0], [0.24, 0.0]]],
-  X: [[[0.1, 0.0], [0.32, 0.0], [0.5, 0.36], [0.68, 0.0], [0.9, 0.0], [0.6, 0.5], [0.9, 1.0], [0.68, 1.0], [0.5, 0.64], [0.32, 1.0], [0.1, 1.0], [0.4, 0.5]]],
-  Y: [[[0.08, 1.0], [0.3, 1.0], [0.5, 0.58], [0.7, 1.0], [0.92, 1.0], [0.6, 0.42], [0.6, 0.0], [0.4, 0.0], [0.4, 0.42]]],
-  Z: [[[0.14, 1.0], [0.86, 1.0], [0.86, 0.84], [0.4, 0.16], [0.86, 0.16], [0.86, 0.0], [0.14, 0.0], [0.14, 0.16], [0.6, 0.84], [0.14, 0.84]]],
+export const DEFAULT_SKETCH_FONT_ID = 'liberation-sans'
+
+export const BUILTIN_SKETCH_FONTS = [
+  { id: 'liberation-sans', label: 'Liberation Sans', fileName: 'LiberationSans-Regular.ttf', url: liberationSansUrl },
+  { id: 'liberation-serif', label: 'Liberation Serif', fileName: 'LiberationSerif-Regular.ttf', url: liberationSerifUrl },
+  { id: 'liberation-mono', label: 'Liberation Mono', fileName: 'LiberationMono-Regular.ttf', url: liberationMonoUrl },
+] as const
+
+const fonts = new Map<string, Font>()
+const fontLabels = new Map<string, string>(BUILTIN_SKETCH_FONTS.map((font) => [font.id, font.label]))
+let activeFontId = DEFAULT_SKETCH_FONT_ID
+let initPromise: Promise<void> | null = null
+
+function parseFont(buffer: ArrayBuffer): Font {
+  return parseFontBuffer(buffer)
 }
 
-function ellipse(cx: number, cy: number, rx: number, ry: number, n: number): Contour {
-  const pts: Contour = []
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2
-    pts.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry])
+async function fetchBundledFont(fileName: string): Promise<ArrayBuffer> {
+  const font = BUILTIN_SKETCH_FONTS.find((item) => item.fileName === fileName)
+  if (!font) throw new Error(`Unknown bundled font ${fileName}`)
+  const response = await fetch(font.url)
+  if (!response.ok) throw new Error(`Failed to load font ${fileName}`)
+  return response.arrayBuffer()
+}
+
+export function listSketchFonts(): Array<{ id: string; label: string }> {
+  return [...fontLabels.entries()].map(([id, label]) => ({ id, label }))
+}
+
+export function getActiveSketchFontId(): string {
+  return activeFontId
+}
+
+export function setActiveSketchFont(id: string): void {
+  if (!fonts.has(id) && !fontLabels.has(id)) {
+    throw new Error(`Unknown sketch font: ${id}`)
   }
-  return pts
+  activeFontId = id
 }
 
-function glyphFor(ch: string): Contour[] {
-  if (GLYPHS[ch]) return GLYPHS[ch]
-  const upper = ch.toUpperCase()
-  if (GLYPHS[upper]) return GLYPHS[upper]
-  return [[[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]]
+export function registerSketchFont(id: string, label: string, buffer: ArrayBuffer): void {
+  fonts.set(id, parseFont(buffer))
+  fontLabels.set(id, label)
+  activeFontId = id
+}
+
+export async function initSketchFonts(load: FontLoader = fetchBundledFont): Promise<void> {
+  if (BUILTIN_SKETCH_FONTS.every((font) => fonts.has(font.id))) return
+  if (!initPromise) {
+    initPromise = (async () => {
+      for (const font of BUILTIN_SKETCH_FONTS) {
+        if (fonts.has(font.id)) continue
+        const buffer = await load(font.fileName)
+        fonts.set(font.id, parseFont(buffer))
+      }
+      if (!fonts.has(activeFontId)) activeFontId = DEFAULT_SKETCH_FONT_ID
+    })().catch((error) => {
+      initPromise = null
+      throw error
+    })
+  }
+  await initPromise
+}
+
+function requireFont(fontId = activeFontId): Font {
+  const font = fonts.get(fontId)
+  if (!font) throw new Error('Sketch fonts are not loaded')
+  return font
+}
+
+function capHeight(font: Font): number {
+  const measured = font.tables.os2?.sCapHeight
+  if (measured && measured > 0) return measured
+  return Math.max(font.ascender, 1)
+}
+
+function midpoint(a: SketchPoint, b: SketchPoint): SketchPoint {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+}
+
+function distToSegment(p: SketchPoint, a: SketchPoint, b: SketchPoint): number {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const len2 = dx * dx + dy * dy
+  if (len2 < 1e-12) return Math.hypot(p.x - a.x, p.y - a.y)
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2))
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
+}
+
+function flattenQuadratic(p0: SketchPoint, p1: SketchPoint, p2: SketchPoint, out: SketchPoint[], tol: number, depth = 0) {
+  if (depth >= 8 || distToSegment(p1, p0, p2) <= tol) {
+    out.push(p2)
+    return
+  }
+  const p01 = midpoint(p0, p1)
+  const p12 = midpoint(p1, p2)
+  const p012 = midpoint(p01, p12)
+  flattenQuadratic(p0, p01, p012, out, tol, depth + 1)
+  flattenQuadratic(p012, p12, p2, out, tol, depth + 1)
+}
+
+function flattenCubic(
+  p0: SketchPoint,
+  p1: SketchPoint,
+  p2: SketchPoint,
+  p3: SketchPoint,
+  out: SketchPoint[],
+  tol: number,
+  depth = 0,
+) {
+  if (depth >= 8 || (distToSegment(p1, p0, p3) <= tol && distToSegment(p2, p0, p3) <= tol)) {
+    out.push(p3)
+    return
+  }
+  const p01 = midpoint(p0, p1)
+  const p12 = midpoint(p1, p2)
+  const p23 = midpoint(p2, p3)
+  const p012 = midpoint(p01, p12)
+  const p123 = midpoint(p12, p23)
+  const p0123 = midpoint(p012, p123)
+  flattenCubic(p0, p01, p012, p0123, out, tol, depth + 1)
+  flattenCubic(p0123, p123, p23, p3, out, tol, depth + 1)
+}
+
+function commandsToContours(commands: PathCommand[], tol: number): Contour[] {
+  const contours: Contour[] = []
+  let current: SketchPoint[] = []
+  let cursor: SketchPoint = { x: 0, y: 0 }
+  let start: SketchPoint = { x: 0, y: 0 }
+
+  const pushPoint = (pt: SketchPoint) => {
+    const last = current[current.length - 1]
+    if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 1e-6) return
+    current.push(pt)
+    cursor = pt
+  }
+
+  const finish = () => {
+    if (current.length >= 3) {
+      const first = current[0]
+      const last = current[current.length - 1]
+      if (Math.hypot(first.x - last.x, first.y - last.y) < 1e-6) current.pop()
+      if (current.length >= 3) contours.push(current.map((pt) => [pt.x, pt.y]))
+    }
+    current = []
+  }
+
+  for (const cmd of commands) {
+    if (cmd.type === 'M') {
+      finish()
+      start = { x: cmd.x ?? 0, y: cmd.y ?? 0 }
+      current = [start]
+      cursor = start
+    } else if (cmd.type === 'L') {
+      pushPoint({ x: cmd.x ?? 0, y: cmd.y ?? 0 })
+    } else if (cmd.type === 'Q') {
+      const samples: SketchPoint[] = []
+      flattenQuadratic(
+        cursor,
+        { x: cmd.x1 ?? 0, y: cmd.y1 ?? 0 },
+        { x: cmd.x ?? 0, y: cmd.y ?? 0 },
+        samples,
+        tol,
+      )
+      for (const pt of samples) pushPoint(pt)
+    } else if (cmd.type === 'C') {
+      const samples: SketchPoint[] = []
+      flattenCubic(
+        cursor,
+        { x: cmd.x1 ?? 0, y: cmd.y1 ?? 0 },
+        { x: cmd.x2 ?? 0, y: cmd.y2 ?? 0 },
+        { x: cmd.x ?? 0, y: cmd.y ?? 0 },
+        samples,
+        tol,
+      )
+      for (const pt of samples) pushPoint(pt)
+    } else if (cmd.type === 'Z') {
+      pushPoint(start)
+      finish()
+    }
+  }
+  finish()
+  return contours
+}
+
+function glyphContours(glyph: Glyph, tol: number): Contour[] {
+  return commandsToContours(glyph.path.commands, tol)
 }
 
 function rotatePoint(x: number, y: number, angleRad: number): SketchPoint {
@@ -103,26 +202,65 @@ function rotatePoint(x: number, y: number, angleRad: number): SketchPoint {
   return { x: x * c - y * s, y: x * s + y * c }
 }
 
-function contourToLines(
-  contour: Contour,
-  ox: number,
-  oy: number,
-  sx: number,
-  sy: number,
-  angleRad: number,
-): SketchLine[] {
+function contourToLines(contour: Contour, origin: SketchPoint, angleRad: number): SketchLine[] {
   if (contour.length < 3) return []
   const lines: SketchLine[] = []
   for (let i = 0; i < contour.length; i++) {
     const a = contour[i]
     const b = contour[(i + 1) % contour.length]
-    const ra = rotatePoint(a[0] * sx, a[1] * sy, angleRad)
-    const rb = rotatePoint(b[0] * sx, b[1] * sy, angleRad)
-    const start: SketchPoint = { x: ox + ra.x, y: oy + ra.y }
-    const end: SketchPoint = { x: ox + rb.x, y: oy + rb.y }
-    lines.push({ type: 'line', id: crypto.randomUUID(), start, end })
+    const ra = rotatePoint(a[0], a[1], angleRad)
+    const rb = rotatePoint(b[0], b[1], angleRad)
+    lines.push({
+      type: 'line',
+      id: crypto.randomUUID(),
+      start: { x: origin.x + ra.x, y: origin.y + ra.y },
+      end: { x: origin.x + rb.x, y: origin.y + rb.y },
+    })
   }
   return lines
+}
+
+function layoutText(text: string, height: number, tracking: number, fontId?: string) {
+  const font = requireFont(fontId)
+  const size = Math.max(height, 1e-4)
+  const scale = size / capHeight(font)
+  const gap = size * tracking
+  const tol = Math.max(font.unitsPerEm / 800, 1)
+  const glyphs: Array<{ contours: Contour[]; x: number }> = []
+  let cursor = 0
+  let prev: Glyph | null = null
+  const chars = [...text]
+  for (let i = 0; i < chars.length; i++) {
+    const glyph = font.charToGlyph(chars[i])
+    if (prev) cursor += font.getKerningValue(prev, glyph) * scale
+    const contours = glyphContours(glyph, tol).map((contour) =>
+      contour.map(([x, y]) => [x * scale + cursor, y * scale] as [number, number]),
+    )
+    glyphs.push({ contours, x: cursor })
+    cursor += glyph.advanceWidth * scale
+    if (i < chars.length - 1) cursor += gap
+    prev = glyph
+  }
+  return { glyphs, width: Math.max(cursor, 0), height: size }
+}
+
+function boundsOf(glyphs: Array<{ contours: Contour[] }>) {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const glyph of glyphs) {
+    for (const contour of glyph.contours) {
+      for (const [x, y] of contour) {
+        minX = Math.min(minX, x)
+        minY = Math.min(minY, y)
+        maxX = Math.max(maxX, x)
+        maxY = Math.max(maxY, y)
+      }
+    }
+  }
+  if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: 0, maxY: 0 }
+  return { minX, minY, maxX, maxY }
 }
 
 /** Convert a text string into closed sketch line loops, sized in scene units. */
@@ -132,38 +270,41 @@ export function textToSketchLines(
   height: number,
   tracking = 0.12,
   angleDeg = 0,
+  fontId?: string,
 ): SketchLine[] {
-  const size = Math.max(height, 1e-4)
-  const width = size * 0.72
-  const gap = size * tracking
+  if (!text) return []
+  const layout = layoutText(text, height, tracking, fontId)
+  const box = boundsOf(layout.glyphs)
+  const cx = (box.minX + box.maxX) / 2
+  const cy = (box.minY + box.maxY) / 2
   const angleRad = (angleDeg * Math.PI) / 180
   const lines: SketchLine[] = []
-  let cursor = 0
-  // Rotate around the text-block center so 90° face engraving stays on the click/origin
-  // instead of swinging off a narrow prism face.
-  const totalWidth = measureTextWidth(text, size, tracking)
-  const cx = totalWidth / 2
-  const cy = size / 2
-  for (const ch of text) {
-    const contours = glyphFor(ch)
-    for (const contour of contours) {
-      lines.push(...contourToLines(contour, 0, 0, width, size, 0).map((line) => {
-        const start = rotatePoint(line.start.x + cursor - cx, line.start.y - cy, angleRad)
-        const end = rotatePoint(line.end.x + cursor - cx, line.end.y - cy, angleRad)
-        return {
-          ...line,
-          start: { x: origin.x + start.x, y: origin.y + start.y },
-          end: { x: origin.x + end.x, y: origin.y + end.y },
-        }
-      }))
+  for (const glyph of layout.glyphs) {
+    for (const contour of glyph.contours) {
+      const centered = contour.map(([x, y]) => [x - cx, y - cy] as [number, number])
+      lines.push(...contourToLines(centered, origin, angleRad))
     }
-    cursor += width + gap
   }
   return lines
 }
 
-export function measureTextWidth(text: string, height: number, tracking = 0.12): number {
+export function measureTextWidth(text: string, height: number, tracking = 0.12, fontId?: string): number {
   if (!text) return 0
-  const size = Math.max(height, 1e-4)
-  return text.length * size * 0.72 + Math.max(0, text.length - 1) * size * tracking
+  return layoutText(text, height, tracking, fontId).width
+}
+
+export function sketchTextLines(
+  item: {
+    id: string
+    text: string
+    origin: SketchPoint
+    height: number
+    angleDeg: number
+    fontId: string
+    tracking: number
+  },
+): SketchLine[] {
+  if (!item.text) return []
+  return textToSketchLines(item.text, item.origin, item.height, item.tracking, item.angleDeg, item.fontId)
+    .map((line) => ({ ...line, textId: item.id }))
 }

@@ -201,7 +201,7 @@ export function ScriptEditor({ onClose }: ScriptEditorProps) {
               <code>await api.addRect(x1, y1, x2, y2)</code>
               <code>await api.addCircle(x, y, radius)</code>
               <code>await api.addArc(cx, cy, r, startDeg, endDeg)</code>
-              <code>await api.addText(text, x, y, height, angleDeg?)</code>
+              <code>await api.addText(text, x, y, height, angleDeg?, fontId?)</code>
               <code>await api.addPolygon(cx, cy, radius, sides?)</code>
               <code>await api.addWrap(sketchId, radius, depth, 'cut', {'{'} axis, origin, offset, angle {'}'})</code>
               <code>await api.addCircularPattern(extrudeId, count)</code>

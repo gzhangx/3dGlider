@@ -19,6 +19,11 @@ export interface ModelHistorySnapshot {
   mode: AppMode
   activePlane: SketchPlanePose | null
   sketchElements: SketchElement[]
+  sketchTexts: ModelState['sketchTexts']
+  sketchText: string
+  sketchTextHeightMm: number
+  sketchTextAngleDeg: number
+  sketchFontId: string
   sketchConstraints: SketchConstraint[]
   sketches: Sketch[]
   extrudes: ExtrudeFeature[]
@@ -52,6 +57,11 @@ export function takeHistorySnapshot(state: ModelState): ModelHistorySnapshot {
     mode: state.mode,
     activePlane: state.activePlane,
     sketchElements: state.sketchElements,
+    sketchTexts: state.sketchTexts,
+    sketchText: state.sketchText,
+    sketchTextHeightMm: state.sketchTextHeightMm,
+    sketchTextAngleDeg: state.sketchTextAngleDeg,
+    sketchFontId: state.sketchFontId,
     sketchConstraints: state.sketchConstraints,
     sketches: state.sketches,
     extrudes: state.extrudes,
@@ -83,6 +93,10 @@ function isCoalesceableChange(prev: ModelHistorySnapshot, next: ModelHistorySnap
   const strip = (snap: ModelHistorySnapshot) => ({
     ...snap,
     documentName: '',
+    sketchText: '',
+    sketchTextHeightMm: 0,
+    sketchTextAngleDeg: 0,
+    sketchFontId: '',
     sketches: snap.sketches.map((sketch) => ({ ...sketch, name: '', color: '', opacity: 1 })),
     extrudes: snap.extrudes.map((ext) => ({ ...ext, color: '', opacity: 1 })),
     revolves: snap.revolves.map((rev) => ({ ...rev, color: '', opacity: 1 })),

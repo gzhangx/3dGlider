@@ -11,7 +11,7 @@ const ScriptEditor = lazy(() => import('../ScriptEditor/ScriptEditor').then((mod
 export function Toolbar() {
   const {
     mode, activePlane, extrudes, revolves, lofts, sweeps, shells, patterns, wraps, sketches, parameters,
-    sketchElements, sketchConstraints, editingSketchId,
+    sketchElements, sketchTexts, sketchConstraints, editingSketchId,
     exitSketch, loadModel, resetSketchView, hideOtherSketches, setHideOtherSketches,
     showSketches, setShowSketches, showSolids, setShowSolids, documentName, setDocumentName,
     canUndo, canRedo, undo, redo,
@@ -19,7 +19,7 @@ export function Toolbar() {
     mode: state.mode, activePlane: state.activePlane, extrudes: state.extrudes,
     revolves: state.revolves, lofts: state.lofts, sweeps: state.sweeps,
     shells: state.shells, patterns: state.patterns, wraps: state.wraps, sketches: state.sketches, parameters: state.parameters,
-    sketchElements: state.sketchElements, sketchConstraints: state.sketchConstraints,
+    sketchElements: state.sketchElements, sketchTexts: state.sketchTexts, sketchConstraints: state.sketchConstraints,
     editingSketchId: state.editingSketchId, exitSketch: state.exitSketch,
     loadModel: state.loadModel, resetSketchView: state.resetSketchView,
     hideOtherSketches: state.hideOtherSketches, setHideOtherSketches: state.setHideOtherSketches,
@@ -60,6 +60,7 @@ export function Toolbar() {
         id,
         plane: activePlane,
         elements: sketchElements,
+        ...(sketchTexts.length > 0 ? { texts: sketchTexts } : {}),
         ...(constraints ? { constraints } : {}),
       }
       if (editingSketchId) {
