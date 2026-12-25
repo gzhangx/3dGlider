@@ -429,12 +429,14 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
           <input
             type="checkbox"
             checked={sketch.visible !== false}
+            aria-label={sketch.visible === false ? 'Show sketch' : 'Hide sketch'}
             onChange={(e) => setSketchVisible(sketch.id, e.target.checked)}
           />
         </label>
         <button
           className={`${styles.revolveSketchBtn} ${showTools ? styles.revolveSketchActive : ''}`}
           title={showTools ? 'Hide sketch tools' : 'Show sketch tools'}
+          aria-label={showTools ? 'Hide sketch tools' : 'Show sketch tools'}
           onClick={() => {
             if (showTools) {
               setShowTools(false)
@@ -453,6 +455,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
         <button
           className={styles.editBtn}
           title="Re-open sketch"
+          aria-label="Re-open sketch"
           onClick={() => editSketch(sketch.id)}
         >
           ✎
@@ -461,6 +464,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
           <input
             className={styles.sketchNameInput}
             value={sketchName}
+            aria-label={`Sketch name ${sketchName || `Sketch ${allSketches.findIndex((s) => s.id === sketch.id) + 1}`} (${planeLabel})`}
             placeholder={`Sketch ${allSketches.findIndex((s) => s.id === sketch.id) + 1}`}
             onChange={(e) => setSketchNameState(e.target.value)}
             onBlur={() => setSketchName(sketch.id, sketchName.trim())}
@@ -475,6 +479,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
           <button
             className={`${styles.revolveSketchBtn} ${showExtrude ? styles.revolveSketchActive : ''}`}
             title="Add extrude"
+            aria-label="Add extrude"
             onClick={() => { setShowExtrude((v) => !v); setShowRevolve(false); setShowLoft(false); setShowSweep(false); setShowShell(false); setShowWrap(false) }}
           >
             ⬛
@@ -482,6 +487,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
           <button
             className={`${styles.revolveSketchBtn} ${showRevolve ? styles.revolveSketchActive : ''}`}
             title="Add revolve"
+            aria-label="Add revolve"
             onClick={() => { setShowRevolve((v) => !v); setShowExtrude(false) }}
           >
             ↻
@@ -489,6 +495,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
           <button
             className={`${styles.revolveSketchBtn} ${showLoft ? styles.revolveSketchActive : ''}`}
             title="Add loft"
+            aria-label="Add loft"
             onClick={() => { setShowLoft((v) => !v); setShowSweep(false); setShowShell(false) }}
           >
             ⇅
@@ -496,6 +503,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
           <button
             className={`${styles.revolveSketchBtn} ${showSweep ? styles.revolveSketchActive : ''}`}
             title="Add sweep"
+            aria-label="Add sweep"
             onClick={() => { setShowSweep((v) => !v); setShowLoft(false); setShowShell(false) }}
           >
             ↝
@@ -503,6 +511,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
           <button
             className={`${styles.revolveSketchBtn} ${showShell ? styles.revolveSketchActive : ''}`}
             title="Add shell"
+            aria-label="Add shell"
             onClick={() => { setShowShell((v) => !v); setShowLoft(false); setShowSweep(false); setShowWrap(false) }}
           >
             ◍
@@ -510,6 +519,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
           <button
             className={`${styles.revolveSketchBtn} ${showWrap ? styles.revolveSketchActive : ''}`}
             title="Wrap sketch onto a cylinder"
+            aria-label="Wrap sketch onto a cylinder"
             onClick={() => { setShowWrap((v) => !v); setShowExtrude(false); setShowRevolve(false); setShowLoft(false); setShowSweep(false); setShowShell(false); setPickingWrapAxis(false) }}
           >
             ⌀
@@ -518,6 +528,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
             className={`${styles.colorSwatch} ${showSketchAppearance ? styles.colorSwatchActive : ''}`}
             style={{ background: sketchColor }}
             title="Appearance"
+            aria-label="Sketch appearance"
             onClick={() => setShowSketchAppearance((v) => !v)}
           />
         </div>
@@ -559,12 +570,14 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
                 <input
                   type="checkbox"
                   checked={ext.visible !== false}
+                  aria-label={ext.visible === false ? 'Show extrude' : 'Hide extrude'}
                   onChange={(e) => setExtrudeVisible(ext.id, e.target.checked)}
                 />
               </label>
               <button
                 className={`${styles.extrudeIconBtn} ${editingId === ext.id ? styles.extrudeIconActive : ''}`}
                 title="Edit extrude"
+                aria-label="Edit extrude"
                 onClick={() => editingId === ext.id ? applyEdit() : startEdit(ext)}
               >
                 {ext.operation === 'cut' ? '▼' : '▲'}
@@ -573,11 +586,13 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
                 className={`${styles.colorSwatch} ${appearanceExtrudeId === ext.id ? styles.colorSwatchActive : ''}`}
                 style={{ background: extColor }}
                 title="Appearance"
+                aria-label="Extrude appearance"
                 onClick={() => setAppearanceExtrudeId(appearanceExtrudeId === ext.id ? null : ext.id)}
               />
               <button
                 className={styles.extrudeIconBtn}
                 title="Circular pattern around Z"
+                aria-label="Circular pattern around Z"
                 onClick={() => setPatternSourceId(patternSourceId === ext.id ? null : ext.id)}
               >
                 ❋
@@ -592,6 +607,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
               <button
                 className={styles.deleteBtn}
                 title="Delete extrude"
+                aria-label="Delete extrude"
                 onClick={() => { if (editingId === ext.id) cancelEdit(); deleteExtrude(ext.id) }}
               >
                 ✕
@@ -653,11 +669,12 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
                   <input
                     type="checkbox"
                     checked={p.visible !== false}
+                    aria-label={p.visible === false ? 'Show pattern' : 'Hide pattern'}
                     onChange={(e) => setPatternVisible(p.id, e.target.checked)}
                   />
                 </label>
                 <span className={styles.extrudeLabel}>Pattern ×{p.count} / {p.angle}°</span>
-                <button className={styles.deleteBtn} title="Delete pattern" onClick={() => deletePattern(p.id)}>✕</button>
+                <button className={styles.deleteBtn} title="Delete pattern" aria-label="Delete pattern" onClick={() => deletePattern(p.id)}>✕</button>
               </div>
             ))}
 
@@ -730,12 +747,14 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
                 <input
                   type="checkbox"
                   checked={rev.visible !== false}
+                  aria-label={rev.visible === false ? 'Show revolve' : 'Hide revolve'}
                   onChange={(e) => setRevolveVisible(rev.id, e.target.checked)}
                 />
               </label>
               <button
                 className={`${styles.revolveIconBtn} ${editingRevolveId === rev.id ? styles.revolveIconActive : ''}`}
                 title="Edit revolve"
+                aria-label="Edit revolve"
                 onClick={() => editingRevolveId === rev.id ? applyEditRevolve() : startEditRevolve(rev)}
               >
                 ⟳
@@ -744,6 +763,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
                 className={`${styles.colorSwatch} ${appearanceRevolveId === rev.id ? styles.colorSwatchActive : ''}`}
                 style={{ background: revColor }}
                 title="Appearance"
+                aria-label="Revolve appearance"
                 onClick={() => setAppearanceRevolveId(appearanceRevolveId === rev.id ? null : rev.id)}
               />
               <span className={styles.revolveLabel}>
@@ -753,6 +773,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
               <button
                 className={styles.deleteBtn}
                 title="Delete revolve"
+                aria-label="Delete revolve"
                 onClick={() => { if (editingRevolveId === rev.id) cancelEditRevolve(); deleteRevolve(rev.id) }}
               >
                 ✕
@@ -841,11 +862,12 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
                   <input
                     type="checkbox"
                     checked={p.visible !== false}
+                    aria-label={p.visible === false ? 'Show pattern' : 'Hide pattern'}
                     onChange={(e) => setPatternVisible(p.id, e.target.checked)}
                   />
                 </label>
                 <span className={styles.extrudeLabel}>Pattern ×{p.count} / {p.angle}°</span>
-                <button className={styles.deleteBtn} title="Delete pattern" onClick={() => deletePattern(p.id)}>✕</button>
+                <button className={styles.deleteBtn} title="Delete pattern" aria-label="Delete pattern" onClick={() => deletePattern(p.id)}>✕</button>
               </div>
             ))}
           </div>
@@ -860,10 +882,11 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
               <input
                 type="checkbox"
                 checked={loft.visible !== false}
+                aria-label={loft.visible === false ? 'Show loft' : 'Hide loft'}
                 onChange={(e) => setLoftVisible(loft.id, e.target.checked)}
               />
             </label>
-            <button className={styles.revolveIconBtn} title="Loft feature">⇅</button>
+            <button className={styles.revolveIconBtn} title="Loft feature" aria-label="Loft feature">⇅</button>
             <span className={styles.revolveLabel}>
               Loft {sketchLabelById(loft.sketchId1)} → {sketchLabelById(loft.sketchId2)}
               <span className={styles.dirLabel}> [{loft.operation}]</span>
@@ -871,6 +894,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
             <button
               className={styles.deleteBtn}
               title="Delete loft"
+              aria-label="Delete loft"
               onClick={() => deleteLoft(loft.id)}
             >
               ✕
@@ -882,11 +906,12 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
                 <input
                   type="checkbox"
                   checked={p.visible !== false}
+                  aria-label={p.visible === false ? 'Show pattern' : 'Hide pattern'}
                   onChange={(e) => setPatternVisible(p.id, e.target.checked)}
                 />
               </label>
               <span className={styles.extrudeLabel}>Pattern ×{p.count} / {p.angle}°</span>
-              <button className={styles.deleteBtn} title="Delete pattern" onClick={() => deletePattern(p.id)}>✕</button>
+              <button className={styles.deleteBtn} title="Delete pattern" aria-label="Delete pattern" onClick={() => deletePattern(p.id)}>✕</button>
             </div>
           ))}
         </div>
@@ -900,10 +925,11 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
               <input
                 type="checkbox"
                 checked={sw.visible !== false}
+                aria-label={sw.visible === false ? 'Show sweep' : 'Hide sweep'}
                 onChange={(e) => setSweepVisible(sw.id, e.target.checked)}
               />
             </label>
-            <button className={styles.revolveIconBtn} title="Sweep feature">↝</button>
+            <button className={styles.revolveIconBtn} title="Sweep feature" aria-label="Sweep feature">↝</button>
             <span className={styles.revolveLabel}>
               Sweep profile {sketchLabelById(sw.profileSketchId)} along {sketchLabelById(sw.pathSketchId)}
               <span className={styles.dirLabel}> [{sw.operation}]</span>
@@ -911,6 +937,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
             <button
               className={styles.deleteBtn}
               title="Delete sweep"
+              aria-label="Delete sweep"
               onClick={() => deleteSweep(sw.id)}
             >
               ✕
@@ -922,11 +949,12 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
                 <input
                   type="checkbox"
                   checked={p.visible !== false}
+                  aria-label={p.visible === false ? 'Show pattern' : 'Hide pattern'}
                   onChange={(e) => setPatternVisible(p.id, e.target.checked)}
                 />
               </label>
               <span className={styles.extrudeLabel}>Pattern ×{p.count} / {p.angle}°</span>
-              <button className={styles.deleteBtn} title="Delete pattern" onClick={() => deletePattern(p.id)}>✕</button>
+              <button className={styles.deleteBtn} title="Delete pattern" aria-label="Delete pattern" onClick={() => deletePattern(p.id)}>✕</button>
             </div>
           ))}
         </div>
@@ -940,12 +968,14 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
               <input
                 type="checkbox"
                 checked={wrap.visible !== false}
+                aria-label={wrap.visible === false ? 'Show wrap' : 'Hide wrap'}
                 onChange={(e) => setWrapVisible(wrap.id, e.target.checked)}
               />
             </label>
             <button
               className={`${styles.revolveIconBtn} ${editingWrapId === wrap.id ? styles.revolveIconActive : ''}`}
               title="Edit wrap"
+              aria-label="Edit wrap"
               onClick={() => editingWrapId === wrap.id ? applyEditWrap() : startEditWrap(wrap)}
             >
               ⌀
@@ -958,6 +988,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
             <button
               className={styles.deleteBtn}
               title="Delete wrap"
+              aria-label="Delete wrap"
               onClick={() => { if (editingWrapId === wrap.id) cancelEditWrap(); deleteWrap(wrap.id) }}
             >
               ✕
@@ -1081,10 +1112,11 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
               <input
                 type="checkbox"
                 checked={sh.visible !== false}
+                aria-label={sh.visible === false ? 'Show shell' : 'Hide shell'}
                 onChange={(e) => setShellVisible(sh.id, e.target.checked)}
               />
             </label>
-            <button className={styles.revolveIconBtn} title="Shell feature">◍</button>
+            <button className={styles.revolveIconBtn} title="Shell feature" aria-label="Shell feature">◍</button>
             <span className={styles.revolveLabel}>
               Shell {sketchLabelById(sh.sketchId)}
               <span className={styles.dirLabel}> {+(sh.thickness * SCENE_TO_MM).toFixed(2)} mm</span>
@@ -1092,6 +1124,7 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
             <button
               className={styles.deleteBtn}
               title="Delete shell"
+              aria-label="Delete shell"
               onClick={() => deleteShell(sh.id)}
             >
               ✕
@@ -1514,6 +1547,8 @@ function NewSketchRow() {
           onClick={armNewSketch}
           disabled={mode === 'sketch'}
           title="Create a new sketch"
+          aria-label="New Sketch"
+          data-testid="new-sketch"
         >
           + New Sketch
         </button>
@@ -1651,7 +1686,7 @@ export function FeatureTree() {
   }, [resizing])
 
   return (
-    <aside className={styles.panel} style={{ width, minWidth: width }}>
+    <aside className={styles.panel} style={{ width, minWidth: width }} aria-label="Feature tree" data-testid="feature-tree">
       <div
         className={`${styles.resizeHandle} ${resizing ? styles.resizeHandleActive : ''}`}
         title="Drag to resize feature tree"

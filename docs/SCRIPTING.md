@@ -384,6 +384,8 @@ await api.addLoft('1', '2', 'add');
 - Use construction geometry for helper lines
 
 
-#### Shell (FeatureTree only)
+#### Shell
 
-There is **no** `addShell` (or equivalent) on the scripting API. Shell features are created from the FeatureTree UI via `addShell` on the Zustand store and applied during model building with `applyShellFeatures`. Scripted models that need a shell must use the UI (or call store APIs outside this scripting surface).
+`await api.addShell('last', thickness)` adds a shell. Thickness is in scene units (1 = 10 mm). The same method is available on `window.glider` after the page loads.
+
+Agents should read `/llms.txt` and call `window.glider` instead of clicking the canvas.

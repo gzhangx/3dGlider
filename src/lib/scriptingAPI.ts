@@ -13,10 +13,15 @@
  */
 
 import { type SketchPlanePose, type Sketch, type Parameter } from '../store/modelStore'
-import { cylinderFacePose } from './planePose'
+import { cylinderFacePose, planeIdFromPose } from './planePose'
 import { initSketchFonts, setActiveSketchFont } from './sketchFont'
 import { regularPolygonLines } from './polygonSketch'
 import type { ModelState } from '../store/modelStore'
+import { emptyModelDocument, sanitizeDownloadFilename, serializeModel, summarizeModel, type ModelDocument } from './modelDocument'
+import { getAgentError, setAgentError } from './agentStatus'
+import { initManifold } from './manifoldBoolean'
+import { encodeSTL } from './exportSTL'
+import { encodeSTEP } from './exportSTEP'
 
 export interface ScriptingContext {
   lastSketchId: string | null
@@ -33,6 +38,37 @@ export function createScriptingAPI(store: LiveModelStore) {
     lastSketchId: null,
     sketches: new Map(),
     parameters: new Map(),
+  }
+
+  function rememberLoadedNames() {
+    context.sketches.clear()
+    context.parameters.clear()
+    const state = store.getState()
+    for (const sketch of state.sketches) {
+      if (sketch.name) context.sketches.set(sketch.name, sketch.id)
+    }
+    for (const parameter of state.parameters) {
+      context.parameters.set(parameter.name, parameter.id)
+    }
+    context.lastSketchId = state.sketches[state.sketches.length - 1]?.id ?? null
+  }
+
+  function resolveSketchId(sketchIdOrName: string): string {
+    if (sketchIdOrName === 'last') {
+      if (context.lastSketchId) return context.lastSketchId
+      const sketches = store.getState().sketches
+      const last = sketches[sketches.length - 1]
+      if (!last) throw new Error('No last sketch')
+      return last.id
+    }
+    return context.sketches.get(sketchIdOrName) || sketchIdOrName
+  }
+
+  function requireSketch(sketchIdOrName: string): Sketch {
+    const sketchId = resolveSketchId(sketchIdOrName)
+    const sketch = store.getState().sketches.find((item: Sketch) => item.id === sketchId)
+    if (!sketch) throw new Error(`Sketch not found: ${sketchIdOrName}`)
+    return sketch
   }
 
   /**
@@ -62,12 +98,9 @@ export function createScriptingAPI(store: LiveModelStore) {
    * Edit an existing sketch by ID or name
    */
   async function editSketch(sketchIdOrName: string): Promise<void> {
-    const state = store.getState()
-    const sketchId = context.sketches.get(sketchIdOrName) || sketchIdOrName
-    const sketch = state.sketches.find((s: Sketch) => s.id === sketchId)
-    if (!sketch) throw new Error(`Sketch not found: ${sketchIdOrName}`)
-    state.editSketch(sketchId)
-    context.lastSketchId = sketchId
+    const sketch = requireSketch(sketchIdOrName)
+    store.getState().editSketch(sketch.id)
+    context.lastSketchId = sketch.id
   }
 
   /**
@@ -295,17 +328,8 @@ export function createScriptingAPI(store: LiveModelStore) {
     direction?: [number, number, number],
     symmetric?: boolean
   ): Promise<string> {
-    let sketchId: string
-    if (sketchIdOrName === 'last') {
-      if (!context.lastSketchId) throw new Error('No last sketch')
-      sketchId = context.lastSketchId
-    } else {
-      sketchId = context.sketches.get(sketchIdOrName) || sketchIdOrName
-    }
-    const state = store.getState()
-    const sketch = state.sketches.find((s: Sketch) => s.id === sketchId)
-    if (!sketch) throw new Error(`Sketch not found: ${sketchIdOrName}`)
-    return state.addExtrude(sketchId, depth, operation, direction, symmetric)
+    const sketch = requireSketch(sketchIdOrName)
+    return store.getState().addExtrude(sketch.id, depth, operation, direction, symmetric)
   }
 
   /**
@@ -318,17 +342,8 @@ export function createScriptingAPI(store: LiveModelStore) {
     axisElementId?: string,
     operation: 'add' | 'cut' = 'add',
   ): Promise<string> {
-    let sketchId: string
-    if (sketchIdOrName === 'last') {
-      if (!context.lastSketchId) throw new Error('No last sketch')
-      sketchId = context.lastSketchId
-    } else {
-      sketchId = context.sketches.get(sketchIdOrName) || sketchIdOrName
-    }
-    const state = store.getState()
-    const sketch = state.sketches.find((s: Sketch) => s.id === sketchId)
-    if (!sketch) throw new Error(`Sketch not found: ${sketchIdOrName}`)
-    return state.addRevolve(sketchId, axisType, angle, axisElementId, undefined, operation)
+    const sketch = requireSketch(sketchIdOrName)
+    return store.getState().addRevolve(sketch.id, axisType, angle, axisElementId, undefined, operation)
   }
 
   /**
@@ -353,17 +368,8 @@ export function createScriptingAPI(store: LiveModelStore) {
       angle?: number
     } = {},
   ): Promise<string> {
-    let sketchId: string
-    if (sketchIdOrName === 'last') {
-      if (!context.lastSketchId) throw new Error('No last sketch')
-      sketchId = context.lastSketchId
-    } else {
-      sketchId = context.sketches.get(sketchIdOrName) || sketchIdOrName
-    }
-    const state = store.getState()
-    const sketch = state.sketches.find((s: Sketch) => s.id === sketchId)
-    if (!sketch) throw new Error(`Sketch not found: ${sketchIdOrName}`)
-    return state.addWrap(sketchId, radius, depth, operation, placement)
+    const sketch = requireSketch(sketchIdOrName)
+    return store.getState().addWrap(sketch.id, radius, depth, operation, placement)
   }
 
   async function addCircularPattern(
@@ -384,14 +390,9 @@ export function createScriptingAPI(store: LiveModelStore) {
     sketch2IdOrName: string,
     operation: 'add' | 'cut' = 'add'
   ): Promise<string> {
-    const sketchId1 = context.sketches.get(sketch1IdOrName) || sketch1IdOrName
-    const sketchId2 = context.sketches.get(sketch2IdOrName) || sketch2IdOrName
-    const state = store.getState()
-    const sketch1 = state.sketches.find((s: Sketch) => s.id === sketchId1)
-    const sketch2 = state.sketches.find((s: Sketch) => s.id === sketchId2)
-    if (!sketch1) throw new Error(`Sketch not found: ${sketch1IdOrName}`)
-    if (!sketch2) throw new Error(`Sketch not found: ${sketch2IdOrName}`)
-    return state.addLoft(sketchId1, sketchId2, operation)
+    const sketch1 = requireSketch(sketch1IdOrName)
+    const sketch2 = requireSketch(sketch2IdOrName)
+    return store.getState().addLoft(sketch1.id, sketch2.id, operation)
   }
 
   /**
@@ -402,14 +403,9 @@ export function createScriptingAPI(store: LiveModelStore) {
     pathSketchIdOrName: string,
     operation: 'add' | 'cut' = 'add'
   ): Promise<string> {
-    const profileSketchId = context.sketches.get(profileSketchIdOrName) || profileSketchIdOrName
-    const pathSketchId = context.sketches.get(pathSketchIdOrName) || pathSketchIdOrName
-    const state = store.getState()
-    const profileSketch = state.sketches.find((s: Sketch) => s.id === profileSketchId)
-    const pathSketch = state.sketches.find((s: Sketch) => s.id === pathSketchId)
-    if (!profileSketch) throw new Error(`Sketch not found: ${profileSketchIdOrName}`)
-    if (!pathSketch) throw new Error(`Sketch not found: ${pathSketchIdOrName}`)
-    return state.addSweep(profileSketchId, pathSketchId, operation)
+    const profileSketch = requireSketch(profileSketchIdOrName)
+    const pathSketch = requireSketch(pathSketchIdOrName)
+    return store.getState().addSweep(profileSketch.id, pathSketch.id, operation)
   }
 
   /**
@@ -437,26 +433,130 @@ export function createScriptingAPI(store: LiveModelStore) {
    * Set sketch appearance (color and opacity)
    */
   async function setSketchColor(sketchIdOrName: string, color: string, opacity?: number): Promise<void> {
-    const state = store.getState()
-    const sketchId = context.sketches.get(sketchIdOrName) || sketchIdOrName
-    const sketch = state.sketches.find((s: Sketch) => s.id === sketchId)
-    if (!sketch) throw new Error(`Sketch not found: ${sketchIdOrName}`)
-    state.setSketchAppearance(sketchId, color, opacity ?? 1)
+    const sketch = requireSketch(sketchIdOrName)
+    store.getState().setSketchAppearance(sketch.id, color, opacity ?? 1)
   }
 
   /**
    * Set sketch name
    */
   async function setSketchName(sketchIdOrName: string, name: string): Promise<void> {
-    const state = store.getState()
-    const sketchId = context.sketches.get(sketchIdOrName) || sketchIdOrName
-    const sketch = state.sketches.find((s: Sketch) => s.id === sketchId)
-    if (!sketch) throw new Error(`Sketch not found: ${sketchIdOrName}`)
-    state.setSketchName(sketchId, name)
-    context.sketches.set(name, sketchId)
+    const sketch = requireSketch(sketchIdOrName)
+    store.getState().setSketchName(sketch.id, name)
+    context.sketches.set(name, sketch.id)
   }
 
-  return {
+  async function addShell(sketchIdOrName: string = 'last', thickness: number): Promise<string> {
+    if (!(thickness > 0)) throw new Error('Shell thickness must be greater than 0')
+    const sketch = requireSketch(sketchIdOrName)
+    return store.getState().addShell(sketch.id, thickness)
+  }
+
+  function getModel(): ModelDocument {
+    return serializeModel(store.getState())
+  }
+
+  function getSummary(): string {
+    return summarizeModel(getModel())
+  }
+
+  function getState() {
+    const state = store.getState()
+    const model = serializeModel(state)
+    return {
+      mode: state.mode,
+      documentName: state.documentName,
+      activePlane: state.activePlane ? planeIdFromPose(state.activePlane) : null,
+      editingSketchId: state.editingSketchId,
+      selectedElementId: state.selectedElementId,
+      canUndo: state.canUndo,
+      canRedo: state.canRedo,
+      lastError: getAgentError(),
+      summary: summarizeModel(model),
+      sketches: model.sketches.map((sketch, index) => ({
+        id: sketch.id,
+        name: sketch.name?.trim() || `Sketch ${index + 1}`,
+        plane: planeIdFromPose(sketch.plane),
+        elementCount: sketch.elements.length,
+        visible: sketch.visible !== false,
+      })),
+      extrudes: model.extrudes,
+      revolves: model.revolves,
+      lofts: model.lofts,
+      sweeps: model.sweeps,
+      shells: model.shells,
+      wraps: model.wraps,
+      patterns: model.patterns,
+      parameters: model.parameters,
+    }
+  }
+
+  async function loadModel(data: unknown, fallbackName?: string): Promise<ModelDocument> {
+    const parsed = typeof data === 'string' ? JSON.parse(data) as unknown : data
+    const ok = store.getState().loadModel(parsed, fallbackName)
+    if (!ok) throw new Error('Invalid model JSON format.')
+    rememberLoadedNames()
+    return getModel()
+  }
+
+  async function newDocument(): Promise<ModelDocument> {
+    return loadModel(emptyModelDocument())
+  }
+
+  function undo(): void {
+    store.getState().undo()
+  }
+
+  function redo(): void {
+    store.getState().redo()
+  }
+
+  function downloadBlob(blob: Blob, filename: string) {
+    if (typeof document === 'undefined') return
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = filename
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
+  async function exportSTL(options: { download?: boolean; filename?: string } = {}) {
+    await initManifold()
+    const state = store.getState()
+    const bytes = encodeSTL({
+      extrudes: state.extrudes,
+      revolves: state.revolves,
+      lofts: state.lofts,
+      sweeps: state.sweeps,
+      shells: state.shells,
+      sketches: state.sketches,
+      patterns: state.patterns,
+      wraps: state.wraps,
+    })
+    if (!bytes) throw new Error('No solids to export')
+    const filename = options.filename ?? `${sanitizeDownloadFilename(state.documentName)}.stl`
+    if (options.download !== false) {
+      downloadBlob(new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' }), filename)
+    }
+    return { filename, mimeType: 'model/stl', byteLength: bytes.byteLength, bytes }
+  }
+
+  async function exportSTEP(options: { download?: boolean; filename?: string } = {}) {
+    const state = store.getState()
+    const text = await encodeSTEP(
+      state.extrudes, state.revolves, state.lofts, state.sweeps, state.shells,
+      state.sketches, state.patterns, state.wraps,
+    )
+    if (!text) throw new Error('No solids to export')
+    const filename = options.filename ?? `${sanitizeDownloadFilename(state.documentName)}.step`
+    if (options.download !== false) {
+      downloadBlob(new Blob([text], { type: 'application/step' }), filename)
+    }
+    return { filename, mimeType: 'application/step', byteLength: text.length, text }
+  }
+
+  const api = {
     startSketch,
     startFaceSketch,
     exitSketch,
@@ -476,13 +576,66 @@ export function createScriptingAPI(store: LiveModelStore) {
     addRevolve,
     addLoft,
     addSweep,
+    addShell,
     getSketches,
     getParameters,
     getExtrudes,
+    getModel,
+    getSummary,
+    getState,
+    loadModel,
+    newDocument,
+    undo,
+    redo,
+    exportSTL,
+    exportSTEP,
     setSketchColor,
     setSketchName,
     context,
   }
+
+  return wrapApiErrors(api)
+}
+
+const READ_ONLY_API_METHODS = new Set([
+  'getSketches',
+  'getParameters',
+  'getExtrudes',
+  'getModel',
+  'getSummary',
+  'getState',
+])
+
+function wrapApiErrors<T extends Record<string, unknown>>(api: T): T {
+  const wrapped = { ...api }
+  for (const key of Object.keys(api) as Array<keyof T>) {
+    const value = api[key]
+    if (typeof value !== 'function') continue
+    const clearsError = !READ_ONLY_API_METHODS.has(String(key))
+    wrapped[key] = ((...args: unknown[]) => {
+      try {
+        const result = (value as (...fnArgs: unknown[]) => unknown)(...args)
+        if (result && typeof result === 'object' && 'then' in result && typeof (result as Promise<unknown>).then === 'function') {
+          return (result as Promise<unknown>).then(
+            (resolved) => {
+              if (clearsError) setAgentError(null)
+              return resolved
+            },
+            (err: unknown) => {
+              setAgentError(err instanceof Error ? err.message : String(err))
+              throw err
+            },
+          )
+        }
+        if (clearsError) setAgentError(null)
+        return result
+      } catch (err) {
+        setAgentError(err instanceof Error ? err.message : String(err))
+        throw err
+      }
+    }) as T[keyof T]
+  }
+  return wrapped
 }
 
 export type ScriptingAPI = ReturnType<typeof createScriptingAPI>

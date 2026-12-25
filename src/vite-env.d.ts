@@ -14,3 +14,7 @@ declare module '*.ttf?url' {
   const src: string
   export default src
 }
+
+interface Window {
+  glider: import('./lib/scriptingAPI').ScriptingAPI
+}

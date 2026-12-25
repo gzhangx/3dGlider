@@ -401,6 +401,8 @@ export function SketchSidebar() {
           className={`${styles.btn} ${activeTool === t.id ? styles.active : ''}`}
           onClick={() => setActiveTool(t.id === 'select' && activeTool === 'select' ? null : t.id)}
           title={t.id === 'select' ? `${t.label} (${t.key}) — click again to turn off` : `${t.label} (${t.key})`}
+          aria-label={t.label}
+          data-testid={`tool-${t.id}`}
         >
           <span className={styles.icon}>{t.icon}</span>
           <span className={styles.label}>{t.label}</span>

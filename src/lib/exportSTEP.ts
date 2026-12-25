@@ -4,8 +4,17 @@ import { buildModelSolidMeshes, disposeSolidMeshes } from './solidModel'
 import { initManifold } from './manifoldBoolean'
 import { SCENE_TO_MM } from './units'
 
-export async function exportSTEP(extrudes: ExtrudeFeature[], revolves: RevolveFeature[], lofts: LoftFeature[], sweeps: SweepFeature[], shells: ShellFeature[], sketches: Sketch[], patterns: PatternFeature[] = [], wraps: WrapFeature[] = []) {
-  if (extrudes.length === 0 && revolves.length === 0 && lofts.length === 0 && sweeps.length === 0 && wraps.length === 0) return
+export async function encodeSTEP(
+  extrudes: ExtrudeFeature[],
+  revolves: RevolveFeature[],
+  lofts: LoftFeature[],
+  sweeps: SweepFeature[],
+  shells: ShellFeature[],
+  sketches: Sketch[],
+  patterns: PatternFeature[] = [],
+  wraps: WrapFeature[] = [],
+): Promise<string | null> {
+  if (extrudes.length === 0 && revolves.length === 0 && lofts.length === 0 && sweeps.length === 0 && wraps.length === 0) return null
   await initManifold()
 
   const group = new Group()
@@ -20,6 +29,13 @@ export async function exportSTEP(extrudes: ExtrudeFeature[], revolves: RevolveFe
   group.updateMatrixWorld(true)
 
   const stepContent = generateSTEPContent(group)
+  disposeSolidMeshes(solids)
+  return stepContent
+}
+
+export async function exportSTEP(extrudes: ExtrudeFeature[], revolves: RevolveFeature[], lofts: LoftFeature[], sweeps: SweepFeature[], shells: ShellFeature[], sketches: Sketch[], patterns: PatternFeature[] = [], wraps: WrapFeature[] = []) {
+  const stepContent = await encodeSTEP(extrudes, revolves, lofts, sweeps, shells, sketches, patterns, wraps)
+  if (!stepContent) return
 
   const blob = new Blob([stepContent], { type: 'application/step' })
   const url = URL.createObjectURL(blob)
@@ -28,9 +44,6 @@ export async function exportSTEP(extrudes: ExtrudeFeature[], revolves: RevolveFe
   a.download = '3dglider_model.step'
   a.click()
   URL.revokeObjectURL(url)
-
-  // Dispose temporary geometry
-  disposeSolidMeshes(solids)
 }
 
 function num(n: number): string {

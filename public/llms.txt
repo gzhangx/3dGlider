@@ -1,0 +1,75 @@
+# 3D Glider
+
+3D Glider is a browser CAD app for sketches, solids, wrap, and STL/STEP export.
+
+Prefer the page API over canvas clicks. The 3D view is WebGL and is a poor target for agents.
+
+## Agent API
+
+After the app loads, the same scripting API is available as `window.glider`.
+
+```js
+await window.glider.newDocument()
+await window.glider.startSketch('XY')
+await window.glider.addRect(-1, -1, 1, 1)
+await window.glider.exitSketch()
+await window.glider.addExtrude('last', 2)
+const model = window.glider.getModel()
+const state = window.glider.getState()
+await window.glider.exportSTL({ download: false })
+```
+
+Useful methods:
+
+- Sketch: `startSketch`, `startFaceSketch`, `exitSketch`, `editSketch`, `addLine`, `addRect`, `addCircle`, `addArc`, `addPolygon`, `addText`
+- Solids: `addExtrude`, `addRevolve`, `addLoft`, `addSweep`, `addShell`, `addWrap`, `addCircularPattern`
+- Model: `getModel`, `loadModel`, `newDocument`, `getState`, `getSummary`, `getSketches`, `getExtrudes`
+- History: `undo`, `redo`
+- Export: `exportSTL({ download, filename })`, `exportSTEP({ download, filename })`
+
+`getModel()` returns the same `version: 1` JSON that Save JSON writes.
+`loadModel(json)` accepts that object or a JSON string.
+`addShell(sketch, thickness)` uses scene units.
+`'last'` means the most recently saved sketch.
+
+Errors throw and also appear in `#app-error` and `window.glider.getState().lastError`.
+
+## Readable page state
+
+- `#app-status` — `View` or `Sketching on XY`
+- `#model-summary` — document name, sketch count, solid count, feature names
+- `#model-json` — full model JSON
+- `#app-error` — last load or API error
+- `document.documentElement.dataset.gliderSummary`
+
+## Units
+
+Scene units are centimetres. The UI and STL/STEP export use millimetres.
+`1` scene unit = `10` mm.
+Script depths, radii, and shell thickness are scene units. A depth of `2` is 20 mm.
+
+## JSON
+
+```json
+{
+  "version": 1,
+  "name": "Untitled",
+  "sketches": [],
+  "extrudes": [],
+  "revolves": [],
+  "lofts": [],
+  "sweeps": [],
+  "shells": [],
+  "patterns": [],
+  "wraps": [],
+  "parameters": []
+}
+```
+
+## UI fallback
+
+Toolbar buttons have accessible names: Undo, Redo, Params, Script, Save JSON, Load JSON, Export STL, Export STEP.
+The JSON file input is labeled `Load model JSON file`.
+Feature-tree icon buttons have labels such as `Add extrude`, `Edit wrap`, and `Delete shell`.
+
+Load a model with `window.glider.loadModel(...)` when possible. Use the file picker only if the API is unavailable.

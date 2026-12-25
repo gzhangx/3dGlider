@@ -5,6 +5,8 @@ import { planeIdFromPose } from '../../lib/planePose'
 import { ParametersDialog } from '../ParametersDialog/ParametersDialog'
 import styles from './Toolbar.module.css'
 import { SCENE_TO_MM } from '../../lib/units'
+import { sanitizeDownloadFilename, serializeModel } from '../../lib/modelDocument'
+import { setAgentError } from '../../lib/agentStatus'
 
 const ScriptEditor = lazy(() => import('../ScriptEditor/ScriptEditor').then((module) => ({ default: module.ScriptEditor })))
 
@@ -40,51 +42,11 @@ export function Toolbar() {
 
   const setActivePlane = useModelStore((s) => s.setActivePlane)
 
-  const sanitizeDownloadFilename = (name: string) => {
-    const cleaned = name
-      .replace(/[<>:"\/\\|?*\x00-\x1f]/g, '')
-      .trim()
-    return cleaned.length > 0 ? cleaned : 'Untitled'
-  }
-
   const handleSaveJson = () => {
-    // Include the active, in-progress sketch when in sketch mode so the
-    // exported JSON contains what the user currently sees on-screen.
-    const exportSketches = [...sketches]
-    if (mode === 'sketch' && activePlane && sketchElements && sketchElements.length > 0) {
-      const id = editingSketchId ?? crypto.randomUUID()
-      const constraints = sketchConstraints && sketchConstraints.length > 0 ? sketchConstraints : undefined
-      const existing = editingSketchId ? exportSketches.find((s) => s.id === editingSketchId) : undefined
-      const current = {
-        ...(existing ?? {}),
-        id,
-        plane: activePlane,
-        elements: sketchElements,
-        ...(sketchTexts.length > 0 ? { texts: sketchTexts } : {}),
-        ...(constraints ? { constraints } : {}),
-      }
-      if (editingSketchId) {
-        const idx = exportSketches.findIndex((s) => s.id === editingSketchId)
-        if (idx >= 0) exportSketches[idx] = current
-        else exportSketches.push(current)
-      } else {
-        exportSketches.push(current)
-      }
-    }
-
-    const payload = {
-      version: 1,
-      name: documentName,
-      sketches: exportSketches,
-      extrudes,
-      revolves,
-      lofts,
-      sweeps,
-      shells,
-      patterns,
-      wraps,
-      parameters,
-    }
+    const payload = serializeModel({
+      mode, activePlane, sketches, extrudes, revolves, lofts, sweeps, shells, patterns, wraps, parameters,
+      sketchElements, sketchTexts, sketchConstraints, editingSketchId, documentName,
+    })
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -110,10 +72,12 @@ export function Toolbar() {
       const fileBaseName = file.name.replace(/\.json$/i, '')
       const ok = loadModel(parsed, fileBaseName)
       if (!ok) {
-        window.alert('Invalid model JSON format.')
+        setAgentError('Invalid model JSON format.')
+      } else {
+        setAgentError(null)
       }
     } catch {
-      window.alert('Failed to load JSON file.')
+      setAgentError('Failed to load JSON file.')
     }
   }
 
@@ -232,6 +196,8 @@ export function Toolbar() {
           onClick={undo}
           disabled={!canUndo}
           title="Undo (Ctrl+Z)"
+          aria-label="Undo"
+          data-testid="undo"
         >
           Undo
         </button>
@@ -240,6 +206,8 @@ export function Toolbar() {
           onClick={redo}
           disabled={!canRedo}
           title="Redo (Ctrl+Y)"
+          aria-label="Redo"
+          data-testid="redo"
         >
           Redo
         </button>
@@ -248,6 +216,8 @@ export function Toolbar() {
           className={styles.paramsBtn}
           onClick={() => setShowParams(true)}
           title="Open parameters spreadsheet"
+          aria-label="Params"
+          data-testid="params"
         >
           {'{ }'} Params
         </button>
@@ -256,6 +226,8 @@ export function Toolbar() {
           className={styles.scriptBtn}
           onClick={() => setShowScriptEditor(true)}
           title="Open script editor"
+          aria-label="Script"
+          data-testid="script"
         >
           {'<>'} Script
         </button>
@@ -264,6 +236,8 @@ export function Toolbar() {
           className={styles.saveBtn}
           onClick={handleSaveJson}
           title="Save current model as JSON"
+          aria-label="Save JSON"
+          data-testid="save-json"
         >
           Save JSON
         </button>
@@ -272,6 +246,8 @@ export function Toolbar() {
           className={styles.loadBtn}
           onClick={handleLoadJson}
           title="Load model from JSON"
+          aria-label="Load JSON"
+          data-testid="load-json"
         >
           Load JSON
         </button>
@@ -280,7 +256,9 @@ export function Toolbar() {
           ref={fileInputRef}
           type="file"
           accept="application/json,.json"
-          style={{ display: 'none' }}
+          className={styles.fileInput}
+          aria-label="Load model JSON file"
+          data-testid="load-json-input"
           onChange={handleFileChange}
         />
 
@@ -289,6 +267,8 @@ export function Toolbar() {
             className={styles.exportBtn}
             onClick={handleExportSTL}
             title={hasExports ? 'Export all solids as STL' : 'No solids to export'}
+            aria-label="Export STL"
+            data-testid="export-stl"
             disabled={!hasExports}
           >
             ↓ Export STL
@@ -297,6 +277,8 @@ export function Toolbar() {
             className={styles.exportBtn}
             onClick={handleExportSTEP}
             title={hasExports ? 'Export all solids as STEP' : 'No solids to export'}
+            aria-label="Export STEP"
+            data-testid="export-step"
             disabled={!hasExports}
           >
             ↓ Export STEP

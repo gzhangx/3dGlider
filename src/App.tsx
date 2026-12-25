@@ -5,6 +5,7 @@ import { Toolbar } from './components/Toolbar/Toolbar'
 import { SketchSidebar } from './components/SketchSidebar/SketchSidebar'
 import { SketchNavigator } from './components/SketchNavigator/SketchNavigator'
 import { FeatureTree } from './components/FeatureTree/FeatureTree'
+import { AgentSurface } from './components/AgentSurface/AgentSurface'
 import { useModelStore, SketchTool } from './store/modelStore'
 import styles from './App.module.css'
 
@@ -50,6 +51,7 @@ export default function App() {
   return (
     <div className={styles.app}>
       <Toolbar />
+      <AgentSurface />
       <div className={styles.main}>
         <SketchSidebar />
         {showSketchNavigator && <SketchNavigator />}

@@ -1,0 +1,40 @@
+.surface {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 24px;
+  padding: 2px 12px;
+  background: #101024;
+  border-bottom: 1px solid #2a2a4a;
+  flex-shrink: 0;
+}
+
+.status {
+  font-size: 12px;
+  font-weight: 600;
+  color: #7cacff;
+  white-space: nowrap;
+}
+
+.summary {
+  max-width: 28vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #9aa0c0;
+}
+
+.error {
+  max-width: 24vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #ff9a9a;
+}
+
+.hidden {
+  display: none;
+}

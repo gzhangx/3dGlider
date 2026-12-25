@@ -142,7 +142,7 @@ export function ScriptEditor({ onClose }: ScriptEditorProps) {
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
         <div className={styles.header}>
           <h2>Script Editor</h2>
-          <button className={styles.closeBtn} onClick={onClose}>×</button>
+          <button className={styles.closeBtn} onClick={onClose} aria-label="Close script editor">×</button>
         </div>
 
         <div className={styles.content}>
@@ -165,12 +165,14 @@ export function ScriptEditor({ onClose }: ScriptEditorProps) {
               onChange={(e) => setCode(e.target.value)}
               placeholder="Write your script here..."
               spellCheck="false"
+              aria-label="JavaScript Code"
+              data-testid="script-code"
             />
           </div>
 
           <div className={styles.outputSection}>
             <div className={styles.outputHeader}>Output</div>
-            <div className={styles.output}>
+            <div className={styles.output} data-testid="script-output" aria-live="polite">
               {error && <div className={styles.errorLine}>{error}</div>}
               {output.map((line, i) => (
                 <div key={i} className={line.startsWith('ERROR:') ? styles.errorLine : line.startsWith('WARN:') ? styles.warnLine : styles.outputLine}>
@@ -182,7 +184,7 @@ export function ScriptEditor({ onClose }: ScriptEditorProps) {
         </div>
 
         <div className={styles.footer}>
-          <button className={styles.runBtn} onClick={handleRun} disabled={isRunning}>
+          <button className={styles.runBtn} onClick={handleRun} disabled={isRunning} data-testid="run-script" aria-label="Run Script">
             {isRunning ? 'Running...' : 'Run Script'}
           </button>
           <button className={styles.closeFooterBtn} onClick={onClose}>
@@ -219,6 +221,7 @@ export function ScriptEditor({ onClose }: ScriptEditorProps) {
               <code>await api.addRevolve('last', 'z', 360)</code>
               <code>await api.addLoft(sketch1, sketch2)</code>
               <code>await api.addSweep(profileSketch, pathSketch)</code>
+              <code>await api.addShell('last', thickness)</code>
 
               <h4>Parameters</h4>
               <code>await api.addParameter(name, value)</code>
@@ -227,7 +230,14 @@ export function ScriptEditor({ onClose }: ScriptEditorProps) {
               <h4>Utilities</h4>
               <code>api.getSketches()</code>
               <code>api.getParameters()</code>
+              <code>api.getModel()</code>
+              <code>api.getState()</code>
+              <code>await api.loadModel(json)</code>
+              <code>await api.newDocument()</code>
+              <code>await api.exportSTL()</code>
+              <code>await api.exportSTEP()</code>
               <code>await api.setSketchColor(sketchName, '#ff0000')</code>
+              <code>window.glider</code>
             </div>
           </details>
         </div>
