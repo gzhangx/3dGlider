@@ -1,4 +1,11 @@
 import { create } from 'zustand'
+import {
+  clearHistory,
+  historyFlags,
+  recordHistoryChange,
+  redoHistory,
+  undoHistory,
+} from './modelHistory'
 import { reapplyParametricConstraints, solveConstraints, solveConstraintsDetailed, type ConstraintSolveResult, type SolverDebugLog } from '../lib/constraintSolve'
 import { constraintElementIds, constraintsEquivalent, remapConstraintsAfterRemoval } from '../lib/constraintUtils'
 import { defaultSketchTextAngleDeg } from '../lib/planePose'
@@ -491,6 +498,8 @@ export interface ModelState {
   documentName: string
   solverDebugEnabled: boolean
   solverDebugLog: SolverDebugLog | null
+  canUndo: boolean
+  canRedo: boolean
 
   setHoveredPlane: (plane: PlaneId | null) => void
   setActiveTool: (tool: SketchTool | null) => void
@@ -568,6 +577,8 @@ export interface ModelState {
   editSketch: (sketchId: string) => void
   exitSketch: () => string | null
   loadModel: (data: unknown, fallbackName?: string) => boolean
+  undo: () => void
+  redo: () => void
 }
 
 export const useModelStore = create<ModelState>((set, get) => ({
@@ -621,6 +632,8 @@ export const useModelStore = create<ModelState>((set, get) => ({
   documentName: 'Untitled',
   solverDebugEnabled: false,
   solverDebugLog: null,
+  canUndo: false,
+  canRedo: false,
 
   setHoveredPlane: (hoveredPlane) => set({ hoveredPlane }),
   setActiveTool: (activeTool) => set({ activeTool, selectedElementId: null, selectedElementId2: null, selectedElementIds: [], selectedPointRefs: [] }),
@@ -1165,6 +1178,19 @@ export const useModelStore = create<ModelState>((set, get) => ({
       circleCounter,
       arcCounter,
     })
+    clearHistory()
+    set({ canUndo: false, canRedo: false })
     return true
   },
+
+  undo: () => undoHistory(get, set),
+  redo: () => redoHistory(get, set),
 }))
+
+useModelStore.subscribe((state, prev) => {
+  recordHistoryChange(state, prev)
+  const flags = historyFlags()
+  if (state.canUndo !== flags.canUndo || state.canRedo !== flags.canRedo) {
+    useModelStore.setState(flags)
+  }
+})

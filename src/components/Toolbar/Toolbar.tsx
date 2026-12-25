@@ -14,6 +14,7 @@ export function Toolbar() {
     sketchElements, sketchConstraints, editingSketchId,
     exitSketch, loadModel, resetSketchView, hideOtherSketches, setHideOtherSketches,
     showSketches, setShowSketches, showSolids, setShowSolids, documentName, setDocumentName,
+    canUndo, canRedo, undo, redo,
   } = useModelStore(useShallow((state) => ({
     mode: state.mode, activePlane: state.activePlane, extrudes: state.extrudes,
     revolves: state.revolves, lofts: state.lofts, sweeps: state.sweeps,
@@ -25,6 +26,7 @@ export function Toolbar() {
     showSketches: state.showSketches, setShowSketches: state.setShowSketches,
     showSolids: state.showSolids, setShowSolids: state.setShowSolids,
     documentName: state.documentName, setDocumentName: state.setDocumentName,
+    canUndo: state.canUndo, canRedo: state.canRedo, undo: state.undo, redo: state.redo,
   })))
   const activePlaneLabel = activePlane ? planeIdFromPose(activePlane) : null
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -223,6 +225,23 @@ export function Toolbar() {
             </>
           )}
         </div>
+
+        <button
+          className={styles.historyBtn}
+          onClick={undo}
+          disabled={!canUndo}
+          title="Undo (Ctrl+Z)"
+        >
+          Undo
+        </button>
+        <button
+          className={styles.historyBtn}
+          onClick={redo}
+          disabled={!canRedo}
+          title="Redo (Ctrl+Y)"
+        >
+          Redo
+        </button>
 
         <button
           className={styles.paramsBtn}

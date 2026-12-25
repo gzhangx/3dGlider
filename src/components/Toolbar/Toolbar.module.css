@@ -142,6 +142,25 @@
   filter: grayscale(0.3);
 }
 
+.historyBtn {
+  padding: 5px 12px;
+  background: #1a1a32;
+  color: #c8c8e0;
+  border: 1px solid #334;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.historyBtn:hover:enabled {
+  background: #242448;
+}
+
+.historyBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .paramsBtn {
   padding: 5px 12px;
   background: #1e1a38;

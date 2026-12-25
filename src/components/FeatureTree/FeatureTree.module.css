@@ -2,13 +2,38 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: 200px;
-  min-width: 200px;
+  width: 300px;
+  min-width: 240px;
+  max-width: 480px;
   padding: 12px 8px;
   background: #12122a;
   border-left: 1px solid #2a2a4a;
-  overflow-y: auto;
+  overflow: hidden;
   flex-shrink: 0;
+  position: relative;
+}
+
+.resizeHandle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 2;
+}
+
+.panelBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.resizeHandle:hover,
+.resizeHandleActive {
+  background: #3a4a7a;
 }
 
 .heading {

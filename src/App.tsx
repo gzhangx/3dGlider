@@ -13,25 +13,39 @@ const KEY_TOOL: Record<string, SketchTool> = {
 }
 
 export default function App() {
-  const { mode, showSketchNavigator, activeTool, setActiveTool } = useModelStore(useShallow((state) => ({
+  const { mode, showSketchNavigator, activeTool, setActiveTool, undo, redo } = useModelStore(useShallow((state) => ({
     mode: state.mode,
     showSketchNavigator: state.showSketchNavigator,
     activeTool: state.activeTool,
     setActiveTool: state.setActiveTool,
+    undo: state.undo,
+    redo: state.redo,
   })))
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (mode !== 'sketch') return
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
-      const tool = KEY_TOOL[e.key.toLowerCase()]
+      const key = e.key.toLowerCase()
+      if ((e.ctrlKey || e.metaKey) && key === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) redo()
+        else undo()
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'y') {
+        e.preventDefault()
+        redo()
+        return
+      }
+      if (mode !== 'sketch') return
+      const tool = KEY_TOOL[key]
       if (!tool) return
       setActiveTool(tool === 'select' && activeTool === 'select' ? null : tool)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [mode, activeTool, setActiveTool])
+  }, [mode, activeTool, setActiveTool, undo, redo])
 
   return (
     <div className={styles.app}>

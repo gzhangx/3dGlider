@@ -1377,17 +1377,50 @@ function NewSketchRow() {
 
 export function FeatureTree() {
   const sketches = useModelStore((state) => state.sketches)
+  const [width, setWidth] = useState(300)
+  const [resizing, setResizing] = useState(false)
+
+  useEffect(() => {
+    if (!resizing) return
+    const onMove = (e: MouseEvent) => {
+      const next = Math.min(480, Math.max(240, window.innerWidth - e.clientX))
+      setWidth(next)
+    }
+    const onUp = () => setResizing(false)
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+  }, [resizing])
 
   return (
-    <aside className={styles.panel}>
-      <span className={styles.heading}>Features</span>
-      <NewSketchRow />
-      {sketches.length === 0 && (
-        <span className={styles.empty}>No sketches yet</span>
-      )}
-      {sketches.map((s) => (
-        <SketchRow key={s.id} sketch={s} />
-      ))}
+    <aside className={styles.panel} style={{ width, minWidth: width }}>
+      <div
+        className={`${styles.resizeHandle} ${resizing ? styles.resizeHandleActive : ''}`}
+        title="Drag to resize feature tree"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize feature tree"
+        aria-valuemin={240}
+        aria-valuemax={480}
+        aria-valuenow={Math.round(width)}
+        onMouseDown={(e) => {
+          e.preventDefault()
+          setResizing(true)
+        }}
+      />
+      <div className={styles.panelBody}>
+        <span className={styles.heading}>Features</span>
+        <NewSketchRow />
+        {sketches.length === 0 && (
+          <span className={styles.empty}>No sketches yet</span>
+        )}
+        {sketches.map((s) => (
+          <SketchRow key={s.id} sketch={s} />
+        ))}
+      </div>
     </aside>
   )
 }
