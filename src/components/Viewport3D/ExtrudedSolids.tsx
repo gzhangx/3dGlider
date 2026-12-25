@@ -130,11 +130,24 @@ export function ExtrudedSolids() {
   }, [])
 
   const visibleExtrudes = useMemo(() => extrudes.filter((e) => e.visible !== false), [extrudes])
+  const visibleRevolves = useMemo(() => revolves.filter((r) => r.visible !== false), [revolves])
+  const visibleLofts = useMemo(() => lofts.filter((l) => l.visible !== false), [lofts])
+  const visibleSweeps = useMemo(() => sweeps.filter((sw) => sw.visible !== false), [sweeps])
+  const visibleShells = useMemo(() => shells.filter((sh) => sh.visible !== false), [shells])
   const visibleWraps = useMemo(() => wraps.filter((w) => w.visible !== false), [wraps])
+  const visiblePatterns = useMemo(() => {
+    const visibleSourceIds = new Set([
+      ...visibleExtrudes.map((e) => e.id),
+      ...visibleRevolves.map((r) => r.id),
+      ...visibleLofts.map((l) => l.id),
+      ...visibleSweeps.map((sw) => sw.id),
+    ])
+    return patterns.filter((p) => p.visible !== false && visibleSourceIds.has(p.sourceId))
+  }, [patterns, visibleExtrudes, visibleRevolves, visibleLofts, visibleSweeps])
   const extrudesById = useMemo(() => new Map(extrudes.map((e) => [e.id, e])), [extrudes])
   const solids = useMemo(
-    () => solidsReady ? buildModelSolidMeshes(visibleExtrudes, shells, sketches, revolves, lofts, sweeps, patterns, visibleWraps) : [],
-    [solidsReady, visibleExtrudes, shells, sketches, revolves, lofts, sweeps, patterns, visibleWraps],
+    () => solidsReady ? buildModelSolidMeshes(visibleExtrudes, visibleShells, sketches, visibleRevolves, visibleLofts, visibleSweeps, visiblePatterns, visibleWraps) : [],
+    [solidsReady, visibleExtrudes, visibleShells, sketches, visibleRevolves, visibleLofts, visibleSweeps, visiblePatterns, visibleWraps],
   )
   const cutGeos = useMemo(() => buildCutGeometries(visibleExtrudes, sketches), [visibleExtrudes, sketches])
   const previewGeo = useMemo(

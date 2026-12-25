@@ -176,4 +176,61 @@ describe('model core', () => {
     expect(useModelStore.getState().parameters.find((parameter) => parameter.id === id)?.value).toBe(0)
   })
 
+  it('updates a wrap after it is created', () => {
+    useModelStore.setState({
+      sketches: [{
+        id: 'sk-wrap',
+        plane: { rotation: [0, 0, 0], offset: 0 },
+        elements: [{ type: 'circle', id: 'c1', center: { x: 0, y: 0 }, radius: 1 }],
+      }],
+      wraps: [],
+    })
+    const wrapId = useModelStore.getState().addWrap('sk-wrap', 2, 0.2, 'cut', { axis: 'z', offset: 0.1, angle: 15 })
+    useModelStore.getState().updateWrap(wrapId, 2.5, 0.3, 'add', {
+      axis: 'x',
+      origin: [0.1, 0.2, 0.3],
+      offset: 0.4,
+      angle: 30,
+    })
+    useModelStore.getState().setWrapVisible(wrapId, false)
+
+    const wrap = useModelStore.getState().wraps.find((item) => item.id === wrapId)
+    expect(wrap).toMatchObject({
+      radius: 2.5,
+      depth: 0.3,
+      operation: 'add',
+      axis: 'x',
+      origin: [0.1, 0.2, 0.3],
+      offset: 0.4,
+      angle: 30,
+      visible: false,
+    })
+  })
+
+  it('keeps per-feature hide flags when a model is loaded', () => {
+    const loaded = useModelStore.getState().loadModel({
+      version: 1,
+      sketches: [
+        { id: 'sk1', plane: { rotation: [0, 0, 0], offset: 0 }, elements: [] },
+        { id: 'sk2', plane: { rotation: [0, 0, 0], offset: 1 }, elements: [] },
+      ],
+      extrudes: [{ id: 'ext1', sketchId: 'sk1', operation: 'add', depth: 1 }],
+      revolves: [{ id: 'rev1', sketchId: 'sk1', axisType: 'z', angle: 360, visible: false }],
+      lofts: [{ id: 'loft1', sketchId1: 'sk1', sketchId2: 'sk2', operation: 'add', visible: false }],
+      sweeps: [{ id: 'sweep1', profileSketchId: 'sk1', pathSketchId: 'sk2', operation: 'add', visible: false }],
+      shells: [{ id: 'shell1', sketchId: 'sk1', thickness: 0.2, visible: false }],
+      patterns: [{ id: 'pat1', sourceId: 'ext1', sourceKind: 'extrude', count: 4, angle: 360, axis: 'z', visible: false }],
+      wraps: [{ id: 'wrap1', sketchId: 'sk1', radius: 2, depth: 0.2, operation: 'cut', visible: false }],
+    })
+
+    expect(loaded).toBe(true)
+    const state = useModelStore.getState()
+    expect(state.revolves[0]?.visible).toBe(false)
+    expect(state.lofts[0]?.visible).toBe(false)
+    expect(state.sweeps[0]?.visible).toBe(false)
+    expect(state.shells[0]?.visible).toBe(false)
+    expect(state.patterns[0]?.visible).toBe(false)
+    expect(state.wraps[0]?.visible).toBe(false)
+  })
+
 })

@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { useModelStore, Sketch, PlaneId, SketchPlanePose, presetPlanePose, ExtrudeFeature, RevolveFeature, RevolveAxis, PatternFeature, WrapAxis } from '../../store/modelStore'
+import { useModelStore, Sketch, PlaneId, SketchPlanePose, presetPlanePose, ExtrudeFeature, RevolveFeature, RevolveAxis, PatternFeature, WrapAxis, WrapFeature } from '../../store/modelStore'
 import { planeIdFromPose, planeNormalFromPose } from '../../lib/planePose'
 import { sketchElementsToShape } from '../../lib/sketchToShape'
 import { SCENE_TO_MM } from '../../lib/units'
@@ -15,9 +15,9 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
     sketches: allSketches,
     extrudes, revolves, lofts, sweeps, shells, patterns,
     addExtrude, updateExtrude, deleteExtrude, editSketch,
-    addRevolve, updateRevolve, deleteRevolve, setRevolveAppearance,
-    addLoft, deleteLoft, addSweep, deleteSweep, addShell, deleteShell,
-    addPattern, deletePattern, addWrap, deleteWrap, setWrapVisible, wraps,
+    addRevolve, updateRevolve, deleteRevolve, setRevolveAppearance, setRevolveVisible,
+    addLoft, deleteLoft, setLoftVisible, addSweep, deleteSweep, setSweepVisible, addShell, deleteShell, setShellVisible,
+    addPattern, deletePattern, setPatternVisible, addWrap, updateWrap, deleteWrap, setWrapVisible, wraps,
     setSketchAppearance, setSketchName, setSketchVisible, setExtrudeAppearance, setExtrudeVisible, setEditingExtrudeId, setPreviewExtrude,
     selectedElementId, selectElement, parameters, setHoveredFeatureId,
   } = useModelStore(useShallow((state) => ({
@@ -27,11 +27,12 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
     deleteExtrude: state.deleteExtrude, editSketch: state.editSketch,
     addRevolve: state.addRevolve, updateRevolve: state.updateRevolve,
     deleteRevolve: state.deleteRevolve, setRevolveAppearance: state.setRevolveAppearance,
-    addLoft: state.addLoft, deleteLoft: state.deleteLoft,
-    addSweep: state.addSweep, deleteSweep: state.deleteSweep,
-    addShell: state.addShell, deleteShell: state.deleteShell,
-    addPattern: state.addPattern, deletePattern: state.deletePattern,
-    addWrap: state.addWrap, deleteWrap: state.deleteWrap, setWrapVisible: state.setWrapVisible, wraps: state.wraps,
+    setRevolveVisible: state.setRevolveVisible,
+    addLoft: state.addLoft, deleteLoft: state.deleteLoft, setLoftVisible: state.setLoftVisible,
+    addSweep: state.addSweep, deleteSweep: state.deleteSweep, setSweepVisible: state.setSweepVisible,
+    addShell: state.addShell, deleteShell: state.deleteShell, setShellVisible: state.setShellVisible,
+    addPattern: state.addPattern, deletePattern: state.deletePattern, setPatternVisible: state.setPatternVisible,
+    addWrap: state.addWrap, updateWrap: state.updateWrap, deleteWrap: state.deleteWrap, setWrapVisible: state.setWrapVisible, wraps: state.wraps,
     setSketchAppearance: state.setSketchAppearance, setSketchName: state.setSketchName,
     setSketchVisible: state.setSketchVisible,
     setExtrudeAppearance: state.setExtrudeAppearance, setExtrudeVisible: state.setExtrudeVisible,
@@ -104,6 +105,21 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
   const [eRevolveLineId, setERevolveLineId] = useState<string | null>(null)
   const [ePickingAxis, setEPickingAxis] = useState(false)
 
+  // ── edit-existing-wrap state ─────────────────────────────────────────────
+  const [editingWrapId, setEditingWrapId] = useState<string | null>(null)
+  const [eWrapRadius, setEWrapRadius] = useState('20.8')
+  const [eWrapDepth, setEWrapDepth] = useState('2')
+  const [eWrapOperation, setEWrapOperation] = useState<'add' | 'cut'>('cut')
+  const [eWrapAxis, setEWrapAxis] = useState<WrapAxis>('z')
+  const [eWrapAxisSketchId, setEWrapAxisSketchId] = useState<string | null>(null)
+  const [eWrapAxisElementId, setEWrapAxisElementId] = useState<string | null>(null)
+  const [ePickingWrapAxis, setEPickingWrapAxis] = useState(false)
+  const [eWrapOriginX, setEWrapOriginX] = useState('0')
+  const [eWrapOriginY, setEWrapOriginY] = useState('0')
+  const [eWrapOriginZ, setEWrapOriginZ] = useState('0')
+  const [eWrapOffset, setEWrapOffset] = useState('0')
+  const [eWrapAngle, setEWrapAngle] = useState('0')
+
   // ── appearance state ─────────────────────────────────────────────────────
   const [showSketchAppearance, setShowSketchAppearance] = useState(false)
   const [appearanceExtrudeId, setAppearanceExtrudeId] = useState<string | null>(null)
@@ -150,6 +166,16 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
       setEPickingAxis(false)
     }
   }, [ePickingAxis, selectedElementId, sketch.elements])
+
+  useEffect(() => {
+    if (!ePickingWrapAxis || !selectedElementId) return
+    const host = allSketches.find((s) => s.elements.some((e) => e.id === selectedElementId && e.type === 'line'))
+    if (!host) return
+    setEWrapAxis('element')
+    setEWrapAxisSketchId(host.id)
+    setEWrapAxisElementId(selectedElementId)
+    setEPickingWrapAxis(false)
+  }, [ePickingWrapAxis, selectedElementId, allSketches])
 
   // Live-preview: push edit state into store whenever it changes
   useEffect(() => {
@@ -332,6 +358,48 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
   }
 
   const cancelEditRevolve = () => { setEditingRevolveId(null); setEPickingAxis(false) }
+
+  const startEditWrap = (wrap: WrapFeature) => {
+    setEditingWrapId(wrap.id)
+    setEWrapRadius((wrap.radius * SCENE_TO_MM).toString())
+    setEWrapDepth((wrap.depth * SCENE_TO_MM).toString())
+    setEWrapOperation(wrap.operation)
+    setEWrapAxis(wrap.axis ?? 'z')
+    setEWrapAxisSketchId(wrap.axisSketchId ?? null)
+    setEWrapAxisElementId(wrap.axisElementId ?? null)
+    setEWrapOriginX(String(((wrap.origin?.[0] ?? 0) * SCENE_TO_MM)))
+    setEWrapOriginY(String(((wrap.origin?.[1] ?? 0) * SCENE_TO_MM)))
+    setEWrapOriginZ(String(((wrap.origin?.[2] ?? 0) * SCENE_TO_MM)))
+    setEWrapOffset(String(((wrap.offset ?? 0) * SCENE_TO_MM)))
+    setEWrapAngle(String(wrap.angle ?? 0))
+    setEPickingWrapAxis(false)
+  }
+
+  const applyEditWrap = () => {
+    if (!editingWrapId) return
+    const radiusMm = parseFloat(eWrapRadius)
+    const depthMm = parseFloat(eWrapDepth)
+    const originXMm = parseFloat(eWrapOriginX)
+    const originYMm = parseFloat(eWrapOriginY)
+    const originZMm = parseFloat(eWrapOriginZ)
+    const offsetMm = parseFloat(eWrapOffset)
+    const angleDeg = parseFloat(eWrapAngle)
+    if (!Number.isFinite(radiusMm) || radiusMm <= 0 || !Number.isFinite(depthMm) || depthMm <= 0) return
+    if (![originXMm, originYMm, originZMm, offsetMm, angleDeg].every(Number.isFinite)) return
+    if (eWrapAxis === 'element' && !eWrapAxisElementId) return
+    updateWrap(editingWrapId, radiusMm / SCENE_TO_MM, depthMm / SCENE_TO_MM, eWrapOperation, {
+      axis: eWrapAxis,
+      origin: [originXMm / SCENE_TO_MM, originYMm / SCENE_TO_MM, originZMm / SCENE_TO_MM],
+      offset: offsetMm / SCENE_TO_MM,
+      angle: angleDeg,
+      ...(eWrapAxis === 'element' && eWrapAxisElementId ? { axisElementId: eWrapAxisElementId } : {}),
+      ...(eWrapAxis === 'element' && eWrapAxisSketchId ? { axisSketchId: eWrapAxisSketchId } : {}),
+    })
+    setEditingWrapId(null)
+    setEPickingWrapAxis(false)
+  }
+
+  const cancelEditWrap = () => { setEditingWrapId(null); setEPickingWrapAxis(false) }
 
   const axisLabel = (axisType: RevolveAxis, axisElementId?: string) =>
     axisType === 'element' ? `line ${axisElementId?.slice(0, 6)}…` : axisType.toUpperCase()
@@ -580,7 +648,14 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
             )}
 
             {patterns.filter((p) => p.sourceId === ext.id).map((p: PatternFeature) => (
-              <div key={p.id} className={styles.extrudeRow} {...hoverBind(p.id)}>
+              <div key={p.id} className={`${styles.extrudeRow} ${p.visible === false ? styles.hiddenRow : ''}`} {...hoverBind(p.id)}>
+                <label className={styles.visCheck} title={p.visible === false ? 'Show pattern' : 'Hide pattern'}>
+                  <input
+                    type="checkbox"
+                    checked={p.visible !== false}
+                    onChange={(e) => setPatternVisible(p.id, e.target.checked)}
+                  />
+                </label>
                 <span className={styles.extrudeLabel}>Pattern ×{p.count} / {p.angle}°</span>
                 <button className={styles.deleteBtn} title="Delete pattern" onClick={() => deletePattern(p.id)}>✕</button>
               </div>
@@ -650,7 +725,14 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
         const revOpacity = rev.opacity ?? 0.82
         return (
           <div key={rev.id} className={styles.sketchGroup}>
-            <div className={styles.revolveRow} {...hoverBind(rev.id)}>
+            <div className={`${styles.revolveRow} ${rev.visible === false ? styles.hiddenRow : ''}`} {...hoverBind(rev.id)}>
+              <label className={styles.visCheck} title={rev.visible === false ? 'Show revolve' : 'Hide revolve'}>
+                <input
+                  type="checkbox"
+                  checked={rev.visible !== false}
+                  onChange={(e) => setRevolveVisible(rev.id, e.target.checked)}
+                />
+              </label>
               <button
                 className={`${styles.revolveIconBtn} ${editingRevolveId === rev.id ? styles.revolveIconActive : ''}`}
                 title="Edit revolve"
@@ -752,6 +834,20 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
                 </div>
               </div>
             )}
+
+            {patterns.filter((p) => p.sourceId === rev.id).map((p: PatternFeature) => (
+              <div key={p.id} className={`${styles.extrudeRow} ${p.visible === false ? styles.hiddenRow : ''}`} {...hoverBind(p.id)}>
+                <label className={styles.visCheck} title={p.visible === false ? 'Show pattern' : 'Hide pattern'}>
+                  <input
+                    type="checkbox"
+                    checked={p.visible !== false}
+                    onChange={(e) => setPatternVisible(p.id, e.target.checked)}
+                  />
+                </label>
+                <span className={styles.extrudeLabel}>Pattern ×{p.count} / {p.angle}°</span>
+                <button className={styles.deleteBtn} title="Delete pattern" onClick={() => deletePattern(p.id)}>✕</button>
+              </div>
+            ))}
           </div>
         )
       })}
@@ -759,7 +855,14 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
       {/* ── Loft rows ── */}
       {existingLofts.map((loft) => (
         <div key={loft.id} className={styles.sketchGroup}>
-          <div className={styles.revolveRow} {...hoverBind(loft.id)}>
+          <div className={`${styles.revolveRow} ${loft.visible === false ? styles.hiddenRow : ''}`} {...hoverBind(loft.id)}>
+            <label className={styles.visCheck} title={loft.visible === false ? 'Show loft' : 'Hide loft'}>
+              <input
+                type="checkbox"
+                checked={loft.visible !== false}
+                onChange={(e) => setLoftVisible(loft.id, e.target.checked)}
+              />
+            </label>
             <button className={styles.revolveIconBtn} title="Loft feature">⇅</button>
             <span className={styles.revolveLabel}>
               Loft {sketchLabelById(loft.sketchId1)} → {sketchLabelById(loft.sketchId2)}
@@ -773,13 +876,33 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
               ✕
             </button>
           </div>
+          {patterns.filter((p) => p.sourceId === loft.id).map((p: PatternFeature) => (
+            <div key={p.id} className={`${styles.extrudeRow} ${p.visible === false ? styles.hiddenRow : ''}`} {...hoverBind(p.id)}>
+              <label className={styles.visCheck} title={p.visible === false ? 'Show pattern' : 'Hide pattern'}>
+                <input
+                  type="checkbox"
+                  checked={p.visible !== false}
+                  onChange={(e) => setPatternVisible(p.id, e.target.checked)}
+                />
+              </label>
+              <span className={styles.extrudeLabel}>Pattern ×{p.count} / {p.angle}°</span>
+              <button className={styles.deleteBtn} title="Delete pattern" onClick={() => deletePattern(p.id)}>✕</button>
+            </div>
+          ))}
         </div>
       ))}
 
       {/* ── Sweep rows ── */}
       {existingSweeps.map((sw) => (
         <div key={sw.id} className={styles.sketchGroup}>
-          <div className={styles.revolveRow} {...hoverBind(sw.id)}>
+          <div className={`${styles.revolveRow} ${sw.visible === false ? styles.hiddenRow : ''}`} {...hoverBind(sw.id)}>
+            <label className={styles.visCheck} title={sw.visible === false ? 'Show sweep' : 'Hide sweep'}>
+              <input
+                type="checkbox"
+                checked={sw.visible !== false}
+                onChange={(e) => setSweepVisible(sw.id, e.target.checked)}
+              />
+            </label>
             <button className={styles.revolveIconBtn} title="Sweep feature">↝</button>
             <span className={styles.revolveLabel}>
               Sweep profile {sketchLabelById(sw.profileSketchId)} along {sketchLabelById(sw.pathSketchId)}
@@ -793,6 +916,19 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
               ✕
             </button>
           </div>
+          {patterns.filter((p) => p.sourceId === sw.id).map((p: PatternFeature) => (
+            <div key={p.id} className={`${styles.extrudeRow} ${p.visible === false ? styles.hiddenRow : ''}`} {...hoverBind(p.id)}>
+              <label className={styles.visCheck} title={p.visible === false ? 'Show pattern' : 'Hide pattern'}>
+                <input
+                  type="checkbox"
+                  checked={p.visible !== false}
+                  onChange={(e) => setPatternVisible(p.id, e.target.checked)}
+                />
+              </label>
+              <span className={styles.extrudeLabel}>Pattern ×{p.count} / {p.angle}°</span>
+              <button className={styles.deleteBtn} title="Delete pattern" onClick={() => deletePattern(p.id)}>✕</button>
+            </div>
+          ))}
         </div>
       ))}
 
@@ -807,7 +943,13 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
                 onChange={(e) => setWrapVisible(wrap.id, e.target.checked)}
               />
             </label>
-            <button className={styles.revolveIconBtn} title="Wrap feature">⌀</button>
+            <button
+              className={`${styles.revolveIconBtn} ${editingWrapId === wrap.id ? styles.revolveIconActive : ''}`}
+              title="Edit wrap"
+              onClick={() => editingWrapId === wrap.id ? applyEditWrap() : startEditWrap(wrap)}
+            >
+              ⌀
+            </button>
             <span className={styles.revolveLabel}>
               Wrap {wrap.operation} {(wrap.axis ?? 'z') === 'element' ? 'line' : (wrap.axis ?? 'z').toUpperCase()} r{+(wrap.radius * SCENE_TO_MM).toFixed(2)} × {+(wrap.depth * SCENE_TO_MM).toFixed(2)} mm
               {(wrap.angle ?? 0) !== 0 ? ` ${+(wrap.angle ?? 0).toFixed(1)}°` : ''}
@@ -816,23 +958,136 @@ function SketchRow({ sketch }: { sketch: Sketch }) {
             <button
               className={styles.deleteBtn}
               title="Delete wrap"
-              onClick={() => deleteWrap(wrap.id)}
+              onClick={() => { if (editingWrapId === wrap.id) cancelEditWrap(); deleteWrap(wrap.id) }}
             >
               ✕
             </button>
           </div>
+          {editingWrapId === wrap.id && (
+            <div className={styles.editExtrudeForm}>
+              <div className={styles.extrudeFormRow}>
+                <span className={styles.axisLabel}>Radius:</span>
+                <input
+                  type="number"
+                  className={styles.depthInput}
+                  value={eWrapRadius}
+                  min={0.1}
+                  step={0.1}
+                  onChange={(e) => setEWrapRadius(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && applyEditWrap()}
+                />
+                <span className={styles.unit}>mm</span>
+              </div>
+              <div className={styles.extrudeFormRow}>
+                <span className={styles.axisLabel}>Depth:</span>
+                <input
+                  type="number"
+                  className={styles.depthInput}
+                  value={eWrapDepth}
+                  min={0.1}
+                  step={0.1}
+                  onChange={(e) => setEWrapDepth(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && applyEditWrap()}
+                />
+                <span className={styles.unit}>mm</span>
+              </div>
+              <div className={styles.axisRow}>
+                <span className={styles.axisLabel}>Axis:</span>
+                {(['x', 'y', 'z'] as WrapAxis[]).map((a) => (
+                  <button
+                    key={a}
+                    className={`${styles.axisBtn} ${eWrapAxis === a ? styles.axisBtnActive : ''}`}
+                    onClick={() => { setEWrapAxis(a); setEWrapAxisElementId(null); setEWrapAxisSketchId(null); setEPickingWrapAxis(false) }}
+                  >
+                    {a.toUpperCase()}
+                  </button>
+                ))}
+                <button
+                  className={`${styles.axisBtn} ${ePickingWrapAxis ? styles.axisBtnPicking : eWrapAxis === 'element' ? styles.axisBtnActive : ''}`}
+                  onClick={() => { selectElement(null); setEPickingWrapAxis(true) }}
+                  title="Click a sketch line in the viewport to use as the wrap axis"
+                >
+                  {eWrapAxis === 'element' && eWrapAxisElementId ? '✓ line' : 'line…'}
+                </button>
+              </div>
+              {ePickingWrapAxis && (
+                <div className={styles.pickAxisHint}>Click a line in the viewport</div>
+              )}
+              {eWrapAxis !== 'element' && (
+                <>
+                  <div className={styles.extrudeFormRow}>
+                    <span className={styles.axisLabel}>Origin X:</span>
+                    <input type="number" className={styles.depthInput} value={eWrapOriginX} step="0.1" onChange={(e) => setEWrapOriginX(e.target.value)} />
+                    <span className={styles.unit}>mm</span>
+                  </div>
+                  <div className={styles.extrudeFormRow}>
+                    <span className={styles.axisLabel}>Origin Y:</span>
+                    <input type="number" className={styles.depthInput} value={eWrapOriginY} step="0.1" onChange={(e) => setEWrapOriginY(e.target.value)} />
+                    <span className={styles.unit}>mm</span>
+                  </div>
+                  <div className={styles.extrudeFormRow}>
+                    <span className={styles.axisLabel}>Origin Z:</span>
+                    <input type="number" className={styles.depthInput} value={eWrapOriginZ} step="0.1" onChange={(e) => setEWrapOriginZ(e.target.value)} />
+                    <span className={styles.unit}>mm</span>
+                  </div>
+                </>
+              )}
+              <div className={styles.extrudeFormRow}>
+                <span className={styles.axisLabel}>Offset:</span>
+                <input
+                  type="number"
+                  className={styles.depthInput}
+                  value={eWrapOffset}
+                  step={0.1}
+                  onChange={(e) => setEWrapOffset(e.target.value)}
+                />
+                <span className={styles.unit}>mm</span>
+              </div>
+              <div className={styles.extrudeFormRow}>
+                <span className={styles.axisLabel}>Angle:</span>
+                <input
+                  type="number"
+                  className={styles.depthInput}
+                  value={eWrapAngle}
+                  step={1}
+                  onChange={(e) => setEWrapAngle(e.target.value)}
+                />
+                <span className={styles.unit}>°</span>
+              </div>
+              <div className={styles.extrudeFormRow}>
+                <select
+                  className={styles.opSelect}
+                  value={eWrapOperation}
+                  onChange={(e) => setEWrapOperation(e.target.value as 'add' | 'cut')}
+                >
+                  <option value="cut">Cut</option>
+                  <option value="add">Add</option>
+                </select>
+              </div>
+              <div className={styles.editActions}>
+                <button className={styles.applyBtn} onClick={applyEditWrap}>✓ Apply</button>
+                <button className={styles.cancelEditBtn} onClick={cancelEditWrap}>✗ Cancel</button>
+              </div>
+            </div>
+          )}
         </div>
       ))}
 
       {/* ── Shell rows ── */}
       {existingShells.map((sh) => (
         <div key={sh.id} className={styles.sketchGroup}>
-          <div className={styles.revolveRow} {...hoverBind(sh.id)}>
+          <div className={`${styles.revolveRow} ${sh.visible === false ? styles.hiddenRow : ''}`} {...hoverBind(sh.id)}>
+            <label className={styles.visCheck} title={sh.visible === false ? 'Show shell' : 'Hide shell'}>
+              <input
+                type="checkbox"
+                checked={sh.visible !== false}
+                onChange={(e) => setShellVisible(sh.id, e.target.checked)}
+              />
+            </label>
             <button className={styles.revolveIconBtn} title="Shell feature">◍</button>
             <span className={styles.revolveLabel}>
               Shell {sketchLabelById(sh.sketchId)}
               <span className={styles.dirLabel}> {+(sh.thickness * SCENE_TO_MM).toFixed(2)} mm</span>
-              <span className={styles.dirLabel}> (pending mesh)</span>
             </span>
             <button
               className={styles.deleteBtn}

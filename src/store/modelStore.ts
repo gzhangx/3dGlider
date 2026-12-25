@@ -122,10 +122,11 @@ export interface RevolveFeature {
   sketchId: string
   axisType: RevolveAxis
   axisElementId?: string  // line element id within the sketch, only when axisType === 'element'
-  angle: number           // degrees, 1â€“360
+  angle: number           // degrees, 1–360
   operation?: 'add' | 'cut'
   color?: string
   opacity?: number
+  visible?: boolean
 }
 
 export type PatternAxis = 'x' | 'y' | 'z'
@@ -138,6 +139,7 @@ export interface PatternFeature {
   count: number
   angle: number
   axis: PatternAxis
+  visible?: boolean
 }
 
 export type WrapAxis = 'x' | 'y' | 'z' | 'element'
@@ -175,6 +177,7 @@ export interface LoftFeature {
   operation: 'add' | 'cut'
   color?: string
   opacity?: number
+  visible?: boolean
 }
 
 export interface SweepFeature {
@@ -184,6 +187,7 @@ export interface SweepFeature {
   operation: 'add' | 'cut'
   color?: string
   opacity?: number
+  visible?: boolean
 }
 
 export interface ShellFeature {
@@ -192,6 +196,7 @@ export interface ShellFeature {
   thickness: number
   color?: string
   opacity?: number
+  visible?: boolean
 }
 
 export interface ModelData {
@@ -373,6 +378,7 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
             ...(r.axisType === 'element' && typeof r.axisElementId === 'string' ? { axisElementId: r.axisElementId } : {}),
             ...(typeof rawR.color === 'string' ? { color: rawR.color } : {}),
             ...(typeof rawR.opacity === 'number' && Number.isFinite(rawR.opacity) ? { opacity: rawR.opacity } : {}),
+            ...(rawR.visible === false ? { visible: false } : {}),
           }
         })
     : []
@@ -396,6 +402,7 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
             operation: l.operation,
             ...(typeof rawL.color === 'string' ? { color: rawL.color } : {}),
             ...(typeof rawL.opacity === 'number' && Number.isFinite(rawL.opacity) ? { opacity: rawL.opacity } : {}),
+            ...(rawL.visible === false ? { visible: false } : {}),
           }
         })
     : []
@@ -419,6 +426,7 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
             operation: sw.operation,
             ...(typeof rawSw.color === 'string' ? { color: rawSw.color } : {}),
             ...(typeof rawSw.opacity === 'number' && Number.isFinite(rawSw.opacity) ? { opacity: rawSw.opacity } : {}),
+            ...(rawSw.visible === false ? { visible: false } : {}),
           }
         })
     : []
@@ -439,6 +447,7 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
             thickness: sh.thickness,
             ...(typeof rawSh.color === 'string' ? { color: rawSh.color } : {}),
             ...(typeof rawSh.opacity === 'number' && Number.isFinite(rawSh.opacity) ? { opacity: rawSh.opacity } : {}),
+            ...(rawSh.visible === false ? { visible: false } : {}),
           }
         })
     : []
@@ -468,6 +477,7 @@ function sanitizeModelData(value: unknown): { sketches: Sketch[]; extrudes: Extr
       count: Math.max(2, Math.round(p.count)),
       angle: p.angle,
       axis: p.axis,
+      ...(p.visible === false ? { visible: false } : {}),
     }))
 
   const wraps: WrapFeature[] = rawWraps
@@ -637,15 +647,21 @@ export interface ModelState {
   updateRevolve: (id: string, axisType: RevolveAxis, angle: number, axisElementId?: string, operation?: 'add' | 'cut') => void
   deleteRevolve: (id: string) => void
   setRevolveAppearance: (id: string, color: string, opacity: number) => void
+  setRevolveVisible: (id: string, visible: boolean) => void
   addLoft: (sketchId1: string, sketchId2: string, operation?: 'add' | 'cut', id?: string) => string
   deleteLoft: (id: string) => void
+  setLoftVisible: (id: string, visible: boolean) => void
   addSweep: (profileSketchId: string, pathSketchId: string, operation?: 'add' | 'cut', id?: string) => string
   deleteSweep: (id: string) => void
+  setSweepVisible: (id: string, visible: boolean) => void
   addShell: (sketchId: string, thickness: number, id?: string) => string
   deleteShell: (id: string) => void
+  setShellVisible: (id: string, visible: boolean) => void
   addPattern: (sourceId: string, sourceKind: PatternSourceKind, count: number, angle?: number, axis?: PatternAxis, id?: string) => string
   deletePattern: (id: string) => void
+  setPatternVisible: (id: string, visible: boolean) => void
   addWrap: (sketchId: string, radius: number, depth: number, operation?: 'add' | 'cut', placement?: WrapPlacement, id?: string) => string
+  updateWrap: (id: string, radius: number, depth: number, operation: 'add' | 'cut', placement?: WrapPlacement) => void
   deleteWrap: (id: string) => void
   setWrapVisible: (id: string, visible: boolean) => void
   addParameter: (name: string, value: number, id?: string) => string
@@ -1122,6 +1138,9 @@ export const useModelStore = create<ModelState>((set, get) => ({
   setRevolveAppearance: (id, color, opacity) =>
     set((s) => ({ revolves: s.revolves.map((r) => r.id === id ? { ...r, color, opacity } : r) })),
 
+  setRevolveVisible: (id, visible) =>
+    set((s) => ({ revolves: s.revolves.map((r) => r.id === id ? { ...r, visible } : r) })),
+
   addLoft: (sketchId1, sketchId2, operation = 'add', id = crypto.randomUUID()) => {
     set((s) => ({
       lofts: [...s.lofts, { id, sketchId1, sketchId2, operation }],
@@ -1134,6 +1153,9 @@ export const useModelStore = create<ModelState>((set, get) => ({
       lofts: s.lofts.filter((l) => l.id !== id),
       patterns: s.patterns.filter((p) => p.sourceId !== id),
     })),
+
+  setLoftVisible: (id, visible) =>
+    set((s) => ({ lofts: s.lofts.map((l) => l.id === id ? { ...l, visible } : l) })),
 
   addSweep: (profileSketchId, pathSketchId, operation = 'add', id = crypto.randomUUID()) => {
     set((s) => ({
@@ -1148,6 +1170,9 @@ export const useModelStore = create<ModelState>((set, get) => ({
       patterns: s.patterns.filter((p) => p.sourceId !== id),
     })),
 
+  setSweepVisible: (id, visible) =>
+    set((s) => ({ sweeps: s.sweeps.map((sw) => sw.id === id ? { ...sw, visible } : sw) })),
+
   addShell: (sketchId, thickness, id = crypto.randomUUID()) => {
     set((s) => ({
       shells: [...s.shells, { id, sketchId, thickness }],
@@ -1157,6 +1182,9 @@ export const useModelStore = create<ModelState>((set, get) => ({
 
   deleteShell: (id) =>
     set((s) => ({ shells: s.shells.filter((sh) => sh.id !== id) })),
+
+  setShellVisible: (id, visible) =>
+    set((s) => ({ shells: s.shells.map((sh) => sh.id === id ? { ...sh, visible } : sh) })),
 
   addPattern: (sourceId, sourceKind, count, angle = 360, axis = 'z', id = crypto.randomUUID()) => {
     set((s) => ({
@@ -1172,6 +1200,9 @@ export const useModelStore = create<ModelState>((set, get) => ({
 
   deletePattern: (id) =>
     set((s) => ({ patterns: s.patterns.filter((p) => p.id !== id) })),
+
+  setPatternVisible: (id, visible) =>
+    set((s) => ({ patterns: s.patterns.map((p) => p.id === id ? { ...p, visible } : p) })),
 
   addWrap: (sketchId, radius, depth, operation = 'cut', placement = {}, id = crypto.randomUUID()) => {
     const axis = placement.axis ?? 'z'
@@ -1192,6 +1223,36 @@ export const useModelStore = create<ModelState>((set, get) => ({
     }))
     return id
   },
+
+  updateWrap: (id, radius, depth, operation, placement = {}) =>
+    set((s) => ({
+      wraps: s.wraps.map((w) => {
+        if (w.id !== id) return w
+        const axis = placement.axis ?? w.axis ?? 'z'
+        const next: WrapFeature = {
+          ...w,
+          radius,
+          depth,
+          operation,
+          axis,
+          origin: placement.origin ?? w.origin ?? [0, 0, 0],
+          offset: placement.offset ?? w.offset ?? 0,
+          angle: placement.angle ?? w.angle ?? 0,
+        }
+        if (axis === 'element') {
+          const axisElementId = placement.axisElementId ?? w.axisElementId
+          const axisSketchId = placement.axisSketchId ?? w.axisSketchId
+          if (axisElementId) next.axisElementId = axisElementId
+          else delete next.axisElementId
+          if (axisSketchId) next.axisSketchId = axisSketchId
+          else delete next.axisSketchId
+        } else {
+          delete next.axisElementId
+          delete next.axisSketchId
+        }
+        return next
+      }),
+    })),
 
   deleteWrap: (id) =>
     set((s) => ({ wraps: s.wraps.filter((w) => w.id !== id) })),

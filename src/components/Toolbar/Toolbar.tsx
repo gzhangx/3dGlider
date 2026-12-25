@@ -291,7 +291,7 @@ export function Toolbar() {
             title={hasExports ? 'Export all solids as STL' : 'No solids to export'}
             disabled={!hasExports}
           >
-            â¬‡ Export STL
+            ↓ Export STL
           </button>
           <button
             className={styles.exportBtn}
@@ -299,7 +299,7 @@ export function Toolbar() {
             title={hasExports ? 'Export all solids as STEP' : 'No solids to export'}
             disabled={!hasExports}
           >
-            â¬‡ Export STEP
+            ↓ Export STEP
           </button>
         </div>
       </header>
