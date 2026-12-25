@@ -1,6 +1,6 @@
 # 3D Glider
 
-3D Glider is a browser CAD app for sketches, solids, wrap, and STL/STEP export.
+This page is an AI-friendly 3D CAD designer. It is a browser CAD app for sketches, solids, wrap, and STL/STEP export. Open About on the page for the same introduction.
 
 Prefer the page API over canvas clicks. The 3D view is WebGL and is a poor target for agents.
 

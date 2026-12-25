@@ -38,3 +38,24 @@
 .hidden {
   display: none;
 }
+
+.note {
+  margin-left: auto;
+  font-size: 12px;
+  color: #9aa0c0;
+  white-space: nowrap;
+}
+
+.aboutBtn {
+  padding: 2px 10px;
+  background: #1a1a32;
+  color: #c8c8e0;
+  border: 1px solid #334;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.aboutBtn:hover {
+  background: #242448;
+}
